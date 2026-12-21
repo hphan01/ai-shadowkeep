@@ -23,3 +23,5 @@ Just double-click `index.html` in any modern browser — all sprites, background
 - `assets/atlas_meta.json` — Frame coordinates and anchor points
 - `assets/bg_*.jpg` — 4 gothic castle room backdrops
 - `assets/enemies_sheet.jpg` & `assets/boss_sheet.jpg` — Generated enemy and boss source sheets
+
+Latest Release: https://hphan01.github.io/ai-shadowkeep/
