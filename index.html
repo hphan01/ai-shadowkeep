@@ -832,6 +832,23 @@
   });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
+  // iOS Safari may ignore viewport zoom limits and touch-action for page gestures.
+  const preventZoomGesture = (e) => e.preventDefault();
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(type => {
+    document.addEventListener(type, preventZoomGesture, { passive: false });
+  });
+  document.addEventListener('touchmove', (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+
+  const stage = document.getElementById('stage-wrap');
+  let lastStageTouchEnd = 0;
+  stage.addEventListener('touchend', (e) => {
+    const now = Date.now();
+    if (now - lastStageTouchEnd < 300) e.preventDefault();
+    lastStageTouchEnd = now;
+  }, { passive: false });
+
   // Touch controls use Pointer Events so simultaneous movement and actions work.
   document.querySelectorAll('.tbtn').forEach(btn => {
     const k = btn.dataset.key;
