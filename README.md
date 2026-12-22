@@ -8,6 +8,7 @@ Just double-click `index.html` in any modern browser — all sprites, background
 ## Controls
 - **A / D** or **← / →**: Move
 - **W / ↑ / Space**: Jump (Double Jump after finding **Shadow Wings**)
+- **S / ↓**: Down / Drop through Platforms
 - **J / Z / Left-Click**: 3-Hit Violet Sword Combo
 - **K / X / Right-Click**: Arcane Bolt Spell (18 MP)
 - **L / C / Shift**: Shadow Dash (with brief i-frames)
