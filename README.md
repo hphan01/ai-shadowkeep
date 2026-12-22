@@ -1,4 +1,4 @@
-# Nocturne Keep
+# Shadow Keep
 
 A Castlevania: Symphony of the Night–inspired gothic action-platformer built from your pixel-art concept sheet.
 
@@ -7,7 +7,7 @@ Just double-click `index.html` in any modern browser — all sprites, background
 
 ## Controls
 - **A / D** or **← / →**: Move
-- **W / ↑ / Space**: Jump (Double Jump after finding **Nocturne Wings**)
+- **W / ↑ / Space**: Jump (Double Jump after finding **Shadow Wings**)
 - **J / Z / Left-Click**: 3-Hit Violet Sword Combo
 - **K / X / Right-Click**: Arcane Bolt Spell (18 MP)
 - **L / C / Shift**: Shadow Dash (with brief i-frames)
