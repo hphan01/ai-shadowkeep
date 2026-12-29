@@ -1,6 +1,6 @@
 # Shadow Keep
 
-A Castlevania: Symphony of the Night–inspired gothic action-platformer built from your pixel-art concept sheet.
+A Castlevania inspired gothic action-platformer built from your pixel-art concept sheet.
 
 ## Play
 Just double-click `index.html` in any modern browser — all sprites, backgrounds, and procedural Web Audio music/SFX are embedded inside the single file (zero server or internet needed).
