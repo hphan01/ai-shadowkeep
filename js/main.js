@@ -50,8 +50,14 @@ window.addEventListener('keydown', (e) => {
     document.getElementById('btn-voice').textContent = v ? 'Voice: On' : 'Voice: Off';
     return;
   }
-  if (k === 'map' && !e.repeat && state.phase !== 'title' && state.phase !== 'dialogue') {
+  if (k === 'map' && !e.repeat && state.phase !== 'title' && state.phase !== 'dialogue' && state.phase !== 'cinematic') {
     toggleMap();
+    return;
+  }
+  if (state.phase === 'cinematic' && !e.repeat) {
+    if ((k === 'esc' || k === 'enter' || k === 'jump') && state.cinematic && state.cinematic.t > 1.2) {
+      finishUltraInstinctCinematic();
+    }
     return;
   }
   if (state.phase === 'dialogue' && !e.repeat) {
@@ -129,6 +135,7 @@ function newGameState() {
     banner: { text: 'Rosemoon Bridge', sub: 'Outer Ramparts', timer: 2.6 },
     toast: null,
     dialogue: null,
+    cinematic: null,
     bark: null, // Short in-fight Phase II / defeat voice subtitle
     roomEnemies: [],
     roomCandles: [],
@@ -167,6 +174,7 @@ function newGameState() {
       crouching: false,
       hurtTimer: 0, invuln: 0,
       dead: false, dieT: 0,
+      awakened: false,
       dropThrough: 0, stepDustT: 0, ghostT: 0,
       relics: {
         double_jump: false,
@@ -383,6 +391,7 @@ const SWORD_TIERS = [
   { name: 'Crimson Blood',   rangeMult: 1.28, widthMult: 1.26, core: '#fff0f4', mid: '#ff4f78', outer: '#c90d34', glow: '#8a001e', ribbons: 2 },
   { name: 'Solar Rose Gold', rangeMult: 1.42, widthMult: 1.38, core: '#fffbe0', mid: '#ffd452', outer: '#ff5d1f', glow: '#d81b4d', ribbons: 2 },
   { name: 'Astral Sovereign',rangeMult: 1.56, widthMult: 1.50, core: '#ffffff', mid: '#78ffff', outer: '#ffde59', glow: '#ff2b7a', ribbons: 3 },
+  { name: 'Ultra Instinct',  rangeMult: 1.72, widthMult: 1.62, core: '#ffffff', mid: '#d6f4ff', outer: '#72d8ff', glow: '#a97eff', ribbons: 3 },
 ];
 
 function getSwordTier(p) {
@@ -393,6 +402,7 @@ function getSwordTier(p) {
   if ((p.relics.rose_rosary && p.relics.crimson_pendant) || (state.defeatedBosses.vexis && state.defeatedBosses.kronos && (p.relics.rose_rosary || p.relics.crimson_pendant))) {
     idx = 4;
   }
+  if (p.awakened) idx = 5;
   const base = SWORD_TIERS[idx];
   const atkBonus = Math.min(0.14, Math.max(0, (p.atkPow - 26) * 0.003));
   return { ...base, idx, rangeMult: base.rangeMult + atkBonus };
@@ -419,7 +429,8 @@ function spawnSlash(x, y, facing, style = 'h', color = '#d698ff', radius = 64, l
   });
 }
 function spawnAfterimage(entityKey, stateKey, animT, x, y, facing, scale, color = '#a464ff', alpha = 0.46) {
-  state.afterimages.push({ entityKey, stateKey, animT, x, y, facing, scale, color, life: 0.22, maxLife: 0.22, alpha });
+  const awakened = entityKey === 'hero' && !!(state.player && state.player.awakened);
+  state.afterimages.push({ entityKey, stateKey, animT, x, y, facing, scale, color, awakened, life: 0.22, maxLife: 0.22, alpha });
 }
 function spawnText(x, y, text, color = '#fff1d0', scale = 1) {
   state.floatTexts.push({ x, y, text, color, life: 0.88, maxLife: 0.88, vy: -58, scale });
@@ -543,6 +554,14 @@ function update(dt) {
     }
   }
 
+  if (state.phase === 'cinematic') {
+    updateDust(dt);
+    updateCinematic(dt);
+    updateParticles(dt);
+    clearJustPressed();
+    return;
+  }
+
   if (state.phase === 'dialogue') {
     updateDust(dt);
     state.player.animT += dt;
@@ -654,8 +673,17 @@ function updatePlayer(dt) {
   }
 
   if (!p.dead) {
-    const regen = p.relics.mp_vessel ? 7.8 : 4.5;
+    const regen = (p.relics.mp_vessel ? 7.8 : 4.5) + (p.awakened ? 2.8 : 0);
     p.mp = Math.min(p.maxMp, p.mp + regen * dt);
+    if (p.awakened && Math.random() < 0.36) {
+      spawnParticles(
+        p.x + (Math.random() - 0.5) * 58,
+        p.y - 8 - Math.random() * 68,
+        1,
+        Math.random() < 0.5 ? '#eaf8ff' : Math.random() < 0.5 ? '#84dcff' : '#b896ff',
+        12, 42, 0.55, -180, 2.6
+      );
+    }
   }
 
   if (p.dead) {
@@ -981,7 +1009,7 @@ function updatePlayer(dt) {
   p.crouching = !!(keys.down && p.grounded);
 
   // Standard Movement
-  const speed = state.defeatedBosses.kronos ? 302 : 276;
+  const speed = (state.defeatedBosses.kronos ? 302 : 276) + (p.awakened ? 22 : 0);
   if (!p.crouching && moveX !== 0) {
     p.facing = moveX;
     p.vx += (moveX * speed - p.vx) * Math.min(1, dt * 18);
@@ -1040,11 +1068,244 @@ function updatePlayer(dt) {
       if (rm.relic.id === 'rose_rosary') { p.atkPow += 10; }
       AudioSys.levelUp();
       spawnParticles(rm.relic.x, rm.relic.y, 34, '#c694ff', 60, 260, 0.85, -40, 4);
+      if (Object.keys(state.collectedRelics).length >= TOTAL_RELICS && !p.awakened) {
+        startUltraInstinctCinematic(rm.relic);
+        return;
+      }
       toast(`Relic Acquired: ${rm.relic.name}`, rm.relic.desc);
     }
   }
 
   checkExits(p, rm);
+}
+
+// === ULTRA INSTINCT AWAKENING CINEMATIC (All 7 Relics Harmonized) ===
+function startUltraInstinctCinematic(finalRelic) {
+  const p = state.player;
+  const rmGround = groundYForRoom(state.roomId);
+  state.phase = 'cinematic';
+  p.vx = 0; p.vy = 0;
+  p.y = Math.min(p.y, rmGround);
+  p.atkTimer = 0; p.spellTimer = 0; p.dashTimer = 0; p.spellCharging = false; p.guarding = false; p.specialMove = null;
+  p.crouching = false;
+  p.anim = 'idle'; p.animT = 0;
+  p.invuln = 6.5;
+  AudioSys.uiAwakenStart();
+  state.cinematic = {
+    t: 0,
+    dur: 6.2,
+    beat1: false,
+    beat2: false,
+    burstDone: false,
+    sparkT: 0,
+    zoom: 1,
+    flashAlpha: 0,
+    shockRings: [],
+    inwardMotes: Array.from({ length: 48 }, () => {
+      const ang = Math.random() * Math.PI * 2;
+      const dist = 120 + Math.random() * 240;
+      return { ang, dist, spd: 85 + Math.random() * 145, size: 1.6 + Math.random() * 2.4, hue: Math.random() };
+    }),
+    pebbles: Array.from({ length: 18 }, (_, i) => ({
+      ox: (i - 8.5) * 18 + (Math.random() - 0.5) * 10,
+      yOff: 0,
+      vy: 14 + Math.random() * 26,
+      rot: Math.random() * 6.28,
+      vr: (Math.random() - 0.5) * 3,
+      sz: 2.5 + Math.random() * 3.5,
+    })),
+    arcs: [],
+    finalRelicName: finalRelic ? finalRelic.name : 'Seventh Crystal',
+  };
+}
+
+function finishUltraInstinctCinematic() {
+  const p = state.player;
+  if (!p.awakened) {
+    p.awakened = true;
+    p.atkPow += 14;
+    p.def += 4;
+    p.hp = p.maxHp; p.hpGhost = p.maxHp; p.mp = p.maxMp;
+  }
+  state.cinematic = null;
+  state.shake = 0;
+  p.anim = 'idle';
+  p.invuln = 1.6;
+  state.phase = 'playing';
+  state.banner = { text: 'ULTRA ASCENSION AWAKENED', sub: 'All 7 Crystals Harmonized · +14 ATK · +4 DEF · Astral Blade Waves', timer: 3.4 };
+  toast('Autonomous Silver Form', 'White hair, towering astral aura & blade wave swings unlocked!');
+}
+
+function updateCinematic(dt) {
+  const c = state.cinematic;
+  const p = state.player;
+  const rm = ROOMS[state.roomId];
+  if (!c) { state.phase = 'playing'; return; }
+
+  c.t += dt;
+  p.animT += dt;
+  if (!p.grounded) {
+    p.vy += GRAVITY * dt * 0.65;
+    movePlayerY(p, rm, dt);
+  }
+
+  // Smooth camera zoom curve: ease into close focus -> pull slightly back at explosive burst -> return smooth
+  let targetZoom = 1.0;
+  if (c.t < 1.5) targetZoom = 1.0 + 0.36 * (c.t / 1.5);
+  else if (c.t < 3.4) targetZoom = 1.36 + 0.14 * ((c.t - 1.5) / 1.9);
+  else if (c.t < 5.3) targetZoom = 1.50 - 0.18 * ((c.t - 3.4) / 1.9);
+  else targetZoom = 1.32 - 0.32 * Math.min(1, (c.t - 5.3) / 0.9);
+  c.zoom += (targetZoom - c.zoom) * Math.min(1, dt * 6);
+
+  // Beat 1 & Beat 2 (Ultra Instinct heartbeat pulse)
+  if (!c.beat1 && c.t >= 0.55) {
+    c.beat1 = true;
+    AudioSys.uiHeartbeat(false);
+    c.shockRings.push({ r: 10, maxR: 220, spd: 260, alpha: 0.55, col: '#9ee8ff', inward: false });
+  }
+  if (!c.beat2 && c.t >= 1.30) {
+    c.beat2 = true;
+    AudioSys.uiHeartbeat(true);
+    c.shockRings.push({ r: 240, maxR: 260, spd: -420, alpha: 0.72, col: '#d2f4ff', inward: true });
+  }
+
+  // Phase 2: Heat pillar surge, braced stance, rising stones & crackling lightning arcs
+  if (c.t >= 1.45 && c.t < 3.40) {
+    p.anim = c.t < 2.25 ? 'guard' : 'spell';
+    const intensity = (c.t - 1.45) / 1.95;
+    state.shake = Math.max(state.shake, 2.5 + intensity * 10);
+    c.sparkT -= dt;
+    if (c.sparkT <= 0) {
+      c.sparkT = Math.max(0.06, 0.16 - intensity * 0.09);
+      AudioSys.uiSpark(intensity);
+      // Spawn crackling jagged silver-cyan lightning bolt
+      const pts = [];
+      const ang = -Math.PI * 0.92 + Math.random() * Math.PI * 0.84;
+      let lx = p.x + (Math.random() - 0.5) * 26;
+      let ly = p.y - 38 + (Math.random() - 0.5) * 22;
+      pts.push({ x: lx, y: ly });
+      for (let s = 0; s < 5; s++) {
+        lx += Math.cos(ang) * (14 + Math.random() * 14) + (Math.random() - 0.5) * 18;
+        ly += Math.sin(ang) * (16 + Math.random() * 18) - 8;
+        pts.push({ x: lx, y: ly });
+      }
+      c.arcs.push({ pts, life: 0.14, maxLife: 0.14, col: Math.random() < 0.5 ? '#ffffff' : '#8aeaff' });
+      if (Math.random() < 0.65) {
+        spawnParticles(p.x + (Math.random() - 0.5) * 44, p.y - 8, 2, Math.random() < 0.45 ? '#ffffff' : '#88e2ff', 25, 110, 0.55, -240, 3);
+      }
+    }
+    if (Math.random() < 0.25) {
+      c.shockRings.push({ r: 210, maxR: 220, spd: -390, alpha: 0.52, col: '#9ce6ff', inward: true });
+    }
+  }
+
+  // Phase 3: THE AWAKENING BURST (3.40s) — Blind cosmic white flash + permanent white hair!
+  if (!c.burstDone && c.t >= 3.40) {
+    c.burstDone = true;
+    p.awakened = true;
+    p.atkPow += 14;
+    p.def += 4;
+    p.hp = p.maxHp; p.hpGhost = p.maxHp; p.mp = p.maxMp;
+    p.anim = 'guard'; p.animT = 0;
+    c.flashAlpha = 1.0;
+    state.shake = 18;
+    AudioSys.uiBurst();
+    c.shockRings.push({ r: 12, maxR: 780, spd: 920, alpha: 0.95, col: '#ffffff', inward: false });
+    c.shockRings.push({ r: 8,  maxR: 620, spd: 660, alpha: 0.85, col: '#84e4ff', inward: false });
+    spawnParticles(p.x, p.y - 44, 56, '#ffffff', 90, 420, 0.95, -90, 3.6);
+    spawnParticles(p.x, p.y - 44, 42, '#86e2ff', 70, 340, 1.05, -130, 3.2);
+    spawnParticles(p.x, p.y - 44, 24, '#b88cff', 50, 260, 0.95, -110, 3.0);
+  }
+
+  if (c.t >= 4.25) p.anim = 'idle';
+  c.flashAlpha = Math.max(0, c.flashAlpha - dt * 1.45);
+
+  // Update inward cosmic motes
+  for (const m of c.inwardMotes) {
+    if (c.t < 3.4) {
+      m.ang += dt * (1.8 + (c.t / 3.4) * 2.5);
+      m.dist -= m.spd * dt * (c.t > 1.4 ? 1.5 : 0.7);
+      if (m.dist < 10) m.dist = 180 + Math.random() * 140;
+    } else {
+      m.ang += dt * 1.2;
+      m.dist += m.spd * dt * 1.9;
+    }
+  }
+  // Update weightless floating stones
+  for (const pb of c.pebbles) {
+    if (c.t < 3.4) {
+      pb.yOff -= pb.vy * dt * (c.t > 1.5 ? 1.3 : 0.55);
+      pb.rot += pb.vr * dt;
+      if (pb.yOff < -150) pb.yOff = 0;
+    } else {
+      pb.yOff += 180 * dt;
+      if (pb.yOff > 0) pb.yOff = 0;
+    }
+  }
+  // Update shockwave rings & lightning arcs
+  for (let i = c.shockRings.length - 1; i >= 0; i--) {
+    const sr = c.shockRings[i];
+    sr.r += sr.spd * dt;
+    sr.alpha -= dt * (sr.inward ? 1.15 : 0.85);
+    if (sr.alpha <= 0 || sr.r <= 4 || sr.r > sr.maxR) c.shockRings.splice(i, 1);
+  }
+  for (let i = c.arcs.length - 1; i >= 0; i--) {
+    c.arcs[i].life -= dt;
+    if (c.arcs[i].life <= 0) c.arcs.splice(i, 1);
+  }
+
+  if (c.t >= c.dur) {
+    finishUltraInstinctCinematic();
+  }
+}
+
+function getSlashArcSpec(style) {
+  if (style === 'full') return { cx: -8, cy: 0, a0: -1.62, a1: 1.54, baseThick: 42 };
+  if (style === 'up') return { cx: -10, cy: 12, a0: 0.78, a1: -1.52, baseThick: 34 };
+  if (style === 'uppercut') return { cx: -10, cy: 8, a0: 0.92, a1: -1.50, baseThick: 36 };
+  if (style === 'low') return { cx: -14, cy: 4, a0: 0.68, a1: -0.76, baseThick: 24 };
+  return { cx: -12, cy: 0, a0: -1.06, a1: 1.06, baseThick: 30 };
+}
+
+function spawnUltraBladeWave(p, mode = 'h', slashRad = 124, style = 'h', tier = null) {
+  if (!p.awakened) return;
+  const activeTier = tier || getSwordTier(p);
+  const spec = getSlashArcSpec(style);
+  const isHeavy = mode === 'combo3';
+  const isUp = mode === 'uppercut';
+  const isLow = mode === 'low';
+  const speed = isHeavy ? 800 : 730;
+  const vx = p.facing * (isUp ? speed * 0.88 : speed);
+  const vy = isUp ? -260 : (mode === 'combo2' ? -52 : 0);
+  const yOff = isLow ? 24 : isUp ? 52 : (mode === 'combo2' ? 46 : mode === 'combo3' ? 42 : 40);
+  state.projectiles.push({
+    fromPlayer: true,
+    type: 'ultra_blade',
+    style,
+    x: p.x + p.facing * 24,
+    y: p.y - yOff,
+    vx,
+    vy,
+    facing: p.facing,
+    radius: slashRad,
+    thick: spec.baseThick * (activeTier.widthMult || 1.62),
+    cx: spec.cx,
+    cy: spec.cy,
+    a0: spec.a0,
+    a1: spec.a1,
+    glow: activeTier.glow || 'rgba(130, 175, 255, 0.72)',
+    outer: activeTier.outer || '#84c6ff',
+    mid: activeTier.mid || '#d8f4ff',
+    core: activeTier.core || '#ffffff',
+    ribbons: activeTier.ribbons || 3,
+    dmg: Math.round(p.atkPow * (isHeavy ? 0.96 : isUp ? 0.88 : 0.72)),
+    life: isHeavy ? 0.94 : 0.80,
+    maxLife: isHeavy ? 0.94 : 0.80,
+    hits: isHeavy ? 5 : 3,
+    scale: isHeavy ? 1.15 : 1.0,
+    hitSet: new Set(),
+    animT: 0,
+  });
 }
 
 function startComboAttack(p, combo, moveX) {
@@ -1062,16 +1323,20 @@ function startComboAttack(p, combo, moveX) {
   const tier = getSwordTier(p);
   const baseRad = combo === 3 ? 96 : combo === 2 ? 80 : 72;
   const slashRad = Math.round(baseRad * tier.rangeMult);
+  const slashStyle = combo === 3 ? 'full' : (combo === 2 ? 'up' : 'h');
   spawnSlash(
     p.x + p.facing * 24,
     p.y - (combo === 2 ? 46 : combo === 3 ? 42 : 40),
     p.facing,
-    combo === 3 ? 'full' : (combo === 2 ? 'up' : 'h'),
+    slashStyle,
     tier.outer,
     slashRad,
     combo === 3 ? 0.26 : 0.21,
     tier
   );
+  if (p.awakened) {
+    spawnUltraBladeWave(p, combo === 3 ? 'combo3' : combo === 2 ? 'combo2' : 'h', slashRad, slashStyle, tier);
+  }
   // Crisp cutting-edge spark burst colored by sword upgrade tier
   spawnParticles(p.x + p.facing * (34 + slashRad * 0.42), p.y - 42, combo === 3 ? 12 : 6, tier.mid, 50, 210, 0.30, -30, 3);
   if (combo >= 2 && p.grounded) {
@@ -1100,10 +1365,16 @@ function startSpecialAttack(p, type, moveX) {
     spawnParticles(p.x + p.facing * 26, p.y - 46, 16, tier.idx >= 2 ? tier.mid : '#ffb838', 55, 220, 0.38, -120, 3.2);
     spawnParticles(p.x + p.facing * 32, p.y - 68, 10, '#fff2a8', 40, 180, 0.28, -160, 2.8);
     spawnParticles(p.x + p.facing * 20, p.y - 52, 8, tier.idx >= 2 ? tier.outer : '#ff4d1a', 50, 195, 0.42, -90, 3);
+    if (p.awakened) {
+      const upRad = Math.round(92 * tier.rangeMult);
+      spawnUltraBladeWave(p, 'uppercut', upRad, 'uppercut', tier);
+    }
   } else {
     p.vx = p.facing * 110;
     AudioSys.slash(1);
-    spawnSlash(p.x + p.facing * 26, p.y - 24, p.facing, 'low', tier.outer, Math.round(68 * tier.rangeMult), 0.19, tier);
+    const lowRad = Math.round(68 * tier.rangeMult);
+    spawnSlash(p.x + p.facing * 26, p.y - 24, p.facing, 'low', tier.outer, lowRad, 0.19, tier);
+    if (p.awakened) spawnUltraBladeWave(p, 'low', lowRad, 'low', tier);
   }
 }
 
@@ -1678,6 +1949,17 @@ function updateProjectiles(dt) {
     pr.animT = (pr.animT || 0) + dt;
     if (pr.type === 'arcane_bolt' && Math.random() < 0.8) {
       spawnParticles(pr.x - pr.facing * 24, pr.y + (Math.random() - 0.5) * 14, 1, pr.sprite === 'bolt_amber' ? '#ffca64' : '#c084ff', 20, 60, 0.2, 0, 3);
+    } else if (pr.type === 'ultra_blade' && Math.random() < 0.95) {
+      const prog = Math.min(1, Math.max(0, 1 - pr.life / Math.max(0.01, pr.maxLife || 0.80)));
+      const rad = (pr.radius || 124) * (1.0 + prog * 0.14);
+      const a0 = pr.a0 ?? -1.06, a1 = pr.a1 ?? 1.06;
+      const count = pr.style === 'full' ? 3 : 2;
+      for (let k = 0; k < count; k++) {
+        const ang = a0 + (a1 - a0) * Math.random();
+        const px = pr.x + pr.facing * ((pr.cx || -12) + Math.cos(ang) * rad);
+        const py = pr.y + (pr.cy || 0) + Math.sin(ang) * rad;
+        spawnParticles(px, py, 1, Math.random() < 0.55 ? '#ffffff' : '#80deff', 18, 85, 0.24, -20, 2.8);
+      }
     } else if ((pr.type === 'fireball' || pr.type === 'hellfire') && Math.random() < 0.95) {
       const col = pr.type === 'hellfire' ? (Math.random() < 0.5 ? '#ff5ed0' : '#ffae38') : (Math.random() < 0.5 ? '#ff9824' : '#ffe868');
       spawnParticles(pr.x - pr.facing * 32, pr.y + (Math.random() - 0.5) * 24, 2, col, 30, 95, 0.32, -55, pr.type === 'hellfire' ? 4 : 3);
@@ -1698,30 +1980,57 @@ function updateProjectiles(dt) {
         damageBoss(Math.round(dmg * 0.32), b0.x >= bx ? 1 : -1, isBig);
       }
     };
+    const hitsUltraArc = (tx, ty, halfW, halfH) => {
+      const prog = Math.min(1, Math.max(0, 1 - pr.life / Math.max(0.01, pr.maxLife || 0.80)));
+      const rad = (pr.radius || 124) * (1.0 + prog * 0.14);
+      const thick = pr.thick || 48;
+      const arcCx = pr.x + pr.facing * (pr.cx || -12);
+      const arcCy = pr.y + (pr.cy || 0);
+      const dx = (tx - arcCx) * pr.facing;
+      const dy = ty - arcCy;
+      const dist = Math.hypot(dx, dy);
+      const targetR = Math.max(halfW, halfH);
+      const innerR = Math.max(12, rad - Math.max(46, thick * 1.1) - targetR);
+      const outerR = rad + thick * 0.72 + targetR;
+      if (dist < innerR || dist > outerR || dx < -halfW - 14) return false;
+      const a0 = pr.a0 ?? -1.06, a1 = pr.a1 ?? 1.06;
+      const minA = Math.min(a0, a1), maxA = Math.max(a0, a1);
+      const minY = Math.sin(minA) * rad - halfH - thick * 0.45;
+      const maxY = Math.sin(maxA) * rad + halfH + thick * 0.45;
+      return dy >= minY && dy <= maxY;
+    };
     if (pr.fromPlayer) {
+      const isWave = pr.type === 'ultra_blade';
       for (const c of state.roomCandles) {
-        if (c.alive && Math.hypot(pr.x - c.x, pr.y - (c.y - 16)) < 28) {
+        const hitC = isWave ? hitsUltraArc(c.x, c.y - 16, 16, 18) : (Math.hypot(pr.x - c.x, pr.y - (c.y - 16)) < 28);
+        if (c.alive && hitC) {
           c.alive = false; AudioSys.hit(false);
-          spawnSpark(c.x, c.y - 14, '#ffb64f', 22);
+          spawnSpark(c.x, c.y - 14, isWave ? '#b8f2ff' : '#ffb64f', 22);
           dropLoot(c.x, c.y, c.drop, c.drop === 'ruby' ? 2 : 1);
         }
       }
       for (const e of state.roomEnemies) {
         if (!e.alive || pr.hitSet.has(e)) continue;
-        if (Math.abs(pr.x - e.x) < e.w * 0.72 + (pr.explodeRadius ? 12 : 0) && Math.abs(pr.y - (e.y - e.h * 0.5)) < e.h * 0.58 + (pr.explodeRadius ? 12 : 0)) {
+        const hitE = isWave
+          ? hitsUltraArc(e.x, e.y - e.h * 0.5, e.w * 0.5, e.h * 0.5)
+          : (Math.abs(pr.x - e.x) < e.w * 0.72 + (pr.explodeRadius ? 12 : 0) && Math.abs(pr.y - (e.y - e.h * 0.5)) < e.h * 0.58 + (pr.explodeRadius ? 12 : 0));
+        if (hitE) {
           pr.hitSet.add(e); pr.hits--;
           damageEnemy(e, pr.dmg, pr.facing, true);
-          spawnSpark(pr.x, pr.y, pr.type === 'hellfire' ? '#ff64cc' : pr.type === 'fireball' ? '#ff9c28' : '#c486ff', pr.type === 'hellfire' ? 54 : 38);
+          spawnSpark(e.x, e.y - e.h * 0.5, isWave ? '#a6eeff' : pr.type === 'hellfire' ? '#ff64cc' : pr.type === 'fireball' ? '#ff9c28' : '#c486ff', pr.type === 'hellfire' ? 54 : 38);
           if (pr.explodeRadius) triggerBlast(pr.x, pr.y, pr.explodeRadius, pr.dmg, pr.type === 'hellfire');
           if (pr.hits <= 0) pr.life = 0;
         }
       }
       const b = state.boss;
       if (b && b.state !== 'dead' && b.alpha > 0.35 && !pr.hitSet.has(b)) {
-        if (Math.abs(pr.x - b.x) < 54 && Math.abs(pr.y - (b.y - 80)) < 90) {
+        const hitB = isWave
+          ? hitsUltraArc(b.x, b.y - 80, 52, 84)
+          : (Math.abs(pr.x - b.x) < 54 && Math.abs(pr.y - (b.y - 80)) < 90);
+        if (hitB) {
           pr.hitSet.add(b); pr.hits = 0; pr.life = 0;
           damageBoss(pr.dmg, pr.facing, true);
-          spawnSpark(pr.x, pr.y, pr.type === 'hellfire' ? '#ff64cc' : pr.type === 'fireball' ? '#ff9c28' : '#c486ff', pr.type === 'hellfire' ? 62 : 44);
+          spawnSpark(b.x, b.y - 80, isWave ? '#c8f6ff' : pr.type === 'hellfire' ? '#ff64cc' : pr.type === 'fireball' ? '#ff9c28' : '#c486ff', pr.type === 'hellfire' ? 62 : 44);
           if (pr.explodeRadius) triggerBlast(pr.x, pr.y, pr.explodeRadius, pr.dmg, pr.type === 'hellfire');
         }
       }
@@ -1732,7 +2041,8 @@ function updateProjectiles(dt) {
         pr.life = 0;
       }
     }
-    if (pr.life <= 0 || pr.x < -80 || pr.x > W + 80 || pr.y < -80 || pr.y > H + 80) {
+    const offPad = pr.type === 'ultra_blade' ? (pr.radius || 124) + 120 : 80;
+    if (pr.life <= 0 || pr.x < -offPad || pr.x > W + offPad || pr.y < -offPad || pr.y > H + offPad) {
       state.projectiles.splice(i, 1);
     }
   }
@@ -1798,9 +2108,19 @@ function updateParticles(dt) {
 
 // === RENDER ===
 function render() {
+  const cin = state.phase === 'cinematic' ? state.cinematic : null;
+  const p = state.player;
   ctx.save();
   if (state.shake > 0.2) {
     ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake * 0.7);
+  }
+  if (cin && cin.zoom > 1.001) {
+    const z = cin.zoom;
+    const fx = Math.max(W / (2 * z), Math.min(W - W / (2 * z), p.x));
+    const fy = Math.max(H / (2 * z), Math.min(H - H / (2 * z), p.y - 52));
+    ctx.translate(W / 2, H / 2);
+    ctx.scale(z, z);
+    ctx.translate(-fx, -fy);
   }
   const rm = ROOMS[state.roomId];
   const groundY = groundYForRoom(rm.id);
@@ -1834,18 +2154,31 @@ function render() {
   if (rm.relic && !state.collectedRelics[rm.relic.id]) drawRelic(rm.relic);
   for (const pk of state.pickups) drawPickup(pk);
 
+  // Darken surroundings into cosmic void during Ultra Instinct transformation
+  if (cin) {
+    const voidAlpha = cin.t < 1.2 ? (cin.t / 1.2) * 0.72
+      : cin.t < 3.4 ? 0.72 + ((c_clamp((cin.t - 1.2) / 2.2)) * 0.14)
+      : cin.t < 5.3 ? 0.62
+      : 0.62 * Math.max(0, 1 - (cin.t - 5.3) / 0.9);
+    ctx.fillStyle = `rgba(6, 7, 22, ${voidAlpha.toFixed(3)})`;
+    ctx.fillRect(-120, -120, W + 240, H + 240);
+    drawCinematicBehindHero(cin, p);
+  }
+
   // Translucent multi-ghost afterimages behind active entities
   for (const ai of state.afterimages) {
     const a = (ai.life / ai.maxLife) * ai.alpha;
     drawAnim30(ctx, ai.entityKey, ai.stateKey, ai.animT, ai.x, ai.y, ai.facing, ai.scale, {
       alpha: a,
-      tint: 'brightness(1.5) sepia(1) hue-rotate(225deg) saturate(3)',
+      tint: ai.awakened ? 'brightness(1.7) hue-rotate(175deg) saturate(1.8)' : 'brightness(1.5) sepia(1) hue-rotate(225deg) saturate(3)',
+      awakened: !!ai.awakened,
     });
   }
 
   for (const e of state.roomEnemies) if (e.alive) drawEnemy(e);
   if (state.boss) drawBoss(state.boss);
   drawPlayer(state.player);
+  if (cin) drawCinematicFrontHero(cin, p);
   for (const pr of state.projectiles) drawProjectile(pr);
   drawSlashesAndSparks();
 
@@ -1885,7 +2218,9 @@ function render() {
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, W, H);
 
-  if (state.phase === 'dialogue' && state.dialogue) {
+  if (cin) {
+    drawCinematicScreenOverlay(cin);
+  } else if (state.phase === 'dialogue' && state.dialogue) {
     drawBossDialogue(state.dialogue);
   } else if (state.phase !== 'title') {
     drawHUD();
@@ -1899,6 +2234,131 @@ function render() {
     ctx.fillStyle = `rgba(6, 4, 12, ${state.fadeAlpha})`;
     ctx.fillRect(0, 0, W, H);
   }
+}
+
+function c_clamp(v) { return Math.max(0, Math.min(1, v)); }
+
+function drawCinematicBehindHero(cin, p) {
+  const cx = p.x, cy = p.y - 42;
+  // Galaxy/cosmic floor nebula ring beneath hero
+  const nebStr = cin.t < 1.2 ? cin.t / 1.2 : cin.t < 5.3 ? 1 : Math.max(0, 1 - (cin.t - 5.3) / 0.9);
+  const nebR = cin.t >= 3.4 ? 175 + Math.sin(cin.t * 5) * 10 : 75 + cin.t * 36;
+  const ng = ctx.createRadialGradient(cx, p.y - 4, 6, cx, p.y - 4, nebR);
+  ng.addColorStop(0, `rgba(218, 246, 255, ${0.42 * nebStr})`);
+  ng.addColorStop(0.42, `rgba(92, 186, 255, ${0.26 * nebStr})`);
+  ng.addColorStop(0.75, `rgba(148, 96, 255, ${0.14 * nebStr})`);
+  ng.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = ng;
+  ctx.beginPath(); ctx.ellipse(cx, p.y - 4, nebR, nebR * 0.34, 0, 0, Math.PI * 2); ctx.fill();
+
+  // Rising iridescent Ultra Instinct sky pillar during power eruption
+  if (cin.t >= 1.35 && cin.t <= 5.6) {
+    const pillarEnv = cin.t < 1.85 ? (cin.t - 1.35) / 0.5
+      : cin.t < 3.4 ? 1.0
+      : cin.t < 4.5 ? 1.15 - (cin.t - 3.4) * 0.25
+      : Math.max(0, 1 - (cin.t - 4.5) / 1.1);
+    const halfW = (cin.t >= 3.4 ? 86 : 44 + ((cin.t - 1.35) / 2.05) * 40) + Math.sin(cin.t * 28) * 6;
+    const pg = ctx.createLinearGradient(cx - halfW, 0, cx + halfW, 0);
+    pg.addColorStop(0, 'rgba(130, 92, 255, 0)');
+    pg.addColorStop(0.22, `rgba(98, 198, 255, ${0.28 * pillarEnv})`);
+    pg.addColorStop(0.5, `rgba(244, 252, 255, ${0.62 * pillarEnv})`);
+    pg.addColorStop(0.78, `rgba(98, 198, 255, ${0.28 * pillarEnv})`);
+    pg.addColorStop(1, 'rgba(130, 92, 255, 0)');
+    ctx.fillStyle = pg;
+    ctx.fillRect(cx - halfW, -80, halfW * 2, p.y + 90);
+  }
+
+  // Weightless floating stone debris & rising silver flame tongues
+  for (const pb of cin.pebbles) {
+    ctx.save();
+    ctx.translate(cx + pb.ox, p.y - 6 + pb.yOff);
+    ctx.rotate(pb.rot);
+    ctx.fillStyle = 'rgba(168, 186, 224, 0.72)';
+    ctx.fillRect(-pb.sz * 0.5, -pb.sz * 0.5, pb.sz, pb.sz * 0.75);
+    ctx.restore();
+  }
+
+  // Swirling inward/outward astral energy motes
+  for (const m of cin.inwardMotes) {
+    const mx = cx + Math.cos(m.ang) * m.dist;
+    const my = cy + Math.sin(m.ang) * (m.dist * 0.58);
+    ctx.fillStyle = m.hue < 0.5 ? 'rgba(232, 248, 255, 0.85)' : 'rgba(128, 214, 255, 0.78)';
+    ctx.beginPath(); ctx.arc(mx, my, m.size, 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function drawCinematicFrontHero(cin, p) {
+  const cx = p.x, cy = p.y - 42;
+  // Concentric shockwave rings (inward compression & outward burst)
+  for (const sr of cin.shockRings) {
+    ctx.save();
+    ctx.strokeStyle = sr.col;
+    ctx.globalAlpha = Math.max(0, Math.min(1, sr.alpha));
+    ctx.lineWidth = sr.inward ? 2.5 : 4.2;
+    ctx.beginPath(); ctx.arc(cx, cy, Math.max(2, sr.r), 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
+  // Crackling silver-cyan lightning arcs
+  for (const arc of cin.arcs) {
+    const a = Math.max(0, arc.life / arc.maxLife);
+    ctx.save();
+    ctx.strokeStyle = arc.col;
+    ctx.globalAlpha = a;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    arc.pts.forEach((pt, idx) => idx === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y));
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawCinematicScreenOverlay(cin) {
+  // Blinding cosmic starburst white flash at awakening apex (t = 3.40s)
+  if (cin.flashAlpha > 0.01) {
+    ctx.fillStyle = `rgba(240, 250, 255, ${cin.flashAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, W, H);
+  }
+  // Dramatic Cinema Letterbox Bars
+  const barH = cin.t < 0.45 ? 52 * (cin.t / 0.45)
+    : cin.t > 5.4 ? 52 * Math.max(0, 1 - (cin.t - 5.4) / 0.8)
+    : 52;
+  ctx.fillStyle = '#04050d';
+  ctx.fillRect(0, 0, W, barH);
+  ctx.fillRect(0, H - barH, W, barH);
+  ctx.strokeStyle = 'rgba(176, 224, 255, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, barH); ctx.lineTo(W, barH);
+  ctx.moveTo(0, H - barH); ctx.lineTo(W, H - barH);
+  ctx.stroke();
+
+  // Whispered inner caption progression
+  ctx.save();
+  ctx.textAlign = 'center';
+  if (cin.t > 0.45 && cin.t < 3.25) {
+    const a = cin.t < 0.9 ? (cin.t - 0.45) / 0.45 : cin.t > 2.8 ? (3.25 - cin.t) / 0.45 : 1;
+    ctx.globalAlpha = Math.max(0, Math.min(1, a));
+    ctx.font = 'italic 16px Georgia, serif';
+    ctx.fillStyle = '#cbeaff';
+    ctx.fillText('All seven astral crystals resonate within the void...', W / 2, H - 18);
+  } else if (cin.t >= 3.65 && cin.t < 6.0) {
+    const a = cin.t < 4.1 ? (cin.t - 3.65) / 0.45 : cin.t > 5.5 ? (6.0 - cin.t) / 0.5 : 1;
+    ctx.globalAlpha = Math.max(0, Math.min(1, a));
+    ctx.font = 'bold 24px Georgia, serif';
+    ctx.fillStyle = '#f2faff';
+    ctx.fillText('MASTERED ULTRA ASCENSION', W / 2, 34);
+    ctx.font = '13px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = '#a8dcff';
+    ctx.fillText('Hair Awakened to Radiant Silver · Astral Heat Aura & Autonomous Grace', W / 2, H - 18);
+  }
+  if (cin.t > 1.25 && cin.t < 5.6) {
+    ctx.globalAlpha = 0.65;
+    ctx.textAlign = 'right';
+    ctx.font = '11px ui-sans-serif, system-ui, sans-serif';
+    ctx.fillStyle = '#9bb8d8';
+    ctx.fillText('Space / Enter to Skip', W - 20, H - 18);
+  }
+  ctx.restore();
 }
 
 function drawClockworkAmbience() {
@@ -2232,24 +2692,25 @@ function drawPlayer(p) {
     }
   };
 
-  // RELIC VISUAL 4 — Rose Rosary: orbiting crimson-gold rose petals (BACK half)
-  const drawRosePetals = (front) => {
+  // RELIC VISUAL 4 — Rose Rosary: orbiting crimson & gold energy orbs matching the sapphire orbs
+  const drawRosaryOrbs = (front) => {
     if (!p.relics.rose_rosary || p.dead) return;
-    for (let i = 0; i < 3; i++) {
-      const ang = -state.time * 2.1 + i * (Math.PI * 2 / 3);
+    for (let i = 0; i < 4; i++) {
+      const ang = -state.time * 2.25 + i * (Math.PI / 2);
       const isFront = Math.sin(ang) >= 0;
       if (isFront !== front) continue;
-      const ox = p.x + Math.cos(ang) * 34;
-      const oy = p.y - 48 + Math.sin(ang) * 12 + Math.sin(state.time * 4 + i) * 3;
-      ctx.save(); ctx.translate(ox, oy); ctx.rotate(state.time * 3 + i);
-      ctx.fillStyle = i % 2 === 0 ? '#ff4478' : '#ffd268';
-      ctx.fillRect(-3.5, -1.8, 7, 3.6);
-      ctx.restore();
+      const ox = p.x + Math.cos(ang) * 33;
+      const oy = p.y - 47 + Math.sin(ang) * 11 + Math.sin(state.time * 3.4 + i) * 2.2;
+      const isRed = i % 2 === 0;
+      ctx.fillStyle = isRed ? 'rgba(255, 58, 96, 0.42)' : 'rgba(255, 210, 72, 0.44)';
+      ctx.beginPath(); ctx.arc(ox, oy, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = isRed ? '#ffd0de' : '#fff6c8';
+      ctx.beginPath(); ctx.arc(ox, oy, 2.8, 0, Math.PI * 2); ctx.fill();
     }
   };
 
   drawManaMotes(false);
-  drawRosePetals(false);
+  drawRosaryOrbs(false);
 
   // RELIC VISUAL 5 — Shadow Wings: ONE SILKY-SMOOTH SPECTRAL BLUE BATWING FLAP on double jump!
   if (p.wingFlapT > 0 && !p.dead) {
@@ -2287,6 +2748,103 @@ function drawPlayer(p) {
     ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(p.x - p.facing * 4, p.y - 44, 34, 0, Math.PI * 2); ctx.fill();
   }
 
+  // AWAKENED ULTRA INSTINCT SILVER-BLUE HEAT AURA (towering surging cosmic flames & crackling silver arcs!)
+  const cin = state.phase === 'cinematic' ? state.cinematic : null;
+  const hairFlicker = cin && cin.t >= 2.15 && cin.t < 3.40 && Math.floor(cin.t * 20) % 2 === 0;
+  const showAwakened = !!(p.awakened || hairFlicker);
+  if ((p.awakened || (cin && cin.t >= 1.4)) && !p.dead) {
+    const heatBoost = cin && cin.t >= 1.4 && cin.t < 4.5 ? 1.45 : 1.0;
+    const t = state.time;
+    const pulse = 0.92 + 0.08 * Math.sin(t * 7.5);
+    ctx.save();
+
+    // 1. Anchored cosmic astral aura pool beneath Vaelen's boots
+    const groundYPos = Math.min(groundY, p.y + 2);
+    const gg = ctx.createRadialGradient(p.x, groundYPos, 4, p.x, groundYPos, 74 * heatBoost * pulse);
+    gg.addColorStop(0, 'rgba(232, 250, 255, 0.45)');
+    gg.addColorStop(0.45, 'rgba(98, 202, 255, 0.28)');
+    gg.addColorStop(0.82, 'rgba(156, 108, 255, 0.14)');
+    gg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gg;
+    ctx.beginPath();
+    ctx.ellipse(p.x, groundYPos, 74 * heatBoost * pulse, 20 * heatBoost * pulse, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. Massive iridescent outer corona enveloping his entire form and reaching well overhead
+    ctx.globalCompositeOperation = 'lighter';
+    const coronaR = 108 * heatBoost * pulse;
+    const ag = ctx.createRadialGradient(p.x, p.y - 48, 8, p.x, p.y - 48, coronaR);
+    ag.addColorStop(0, 'rgba(218, 246, 255, 0.34)');
+    ag.addColorStop(0.38, 'rgba(104, 204, 255, 0.24)');
+    ag.addColorStop(0.72, 'rgba(154, 106, 255, 0.13)');
+    ag.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = ag;
+    ctx.beginPath();
+    ctx.ellipse(p.x, p.y - 50, coronaR * 0.84, coronaR * 1.16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 3. Surging jagged Ultra Instinct heat flame pillar & soaring outer wisps (rising ~125px high!)
+    for (let i = 0; i < 16; i++) {
+      const ph = t * 7.8 + i * 0.73;
+      const spreadX = Math.sin(ph * 1.35 + i * 1.7) * 34 * heatBoost;
+      const riseFrac = ((t * 1.65 + i * 0.19) % 1); // 0 bottom -> 1 top
+      const ox = p.x + spreadX * (1 - riseFrac * 0.35);
+      const oy = p.y - 8 - riseFrac * (112 * heatBoost);
+      const rW = (11 + Math.sin(ph * 2.2) * 4) * heatBoost * (1 - riseFrac * 0.52);
+      const rH = (32 + Math.cos(ph * 1.8) * 9) * heatBoost * (1 - riseFrac * 0.32);
+      const a = Math.sin(riseFrac * Math.PI) * 0.26;
+      if (a <= 0.01) continue;
+      ctx.fillStyle = i % 3 === 0
+        ? `rgba(242, 252, 255, ${a})`
+        : i % 3 === 1
+          ? `rgba(104, 210, 255, ${a * 0.95})`
+          : `rgba(164, 122, 255, ${a * 0.82})`;
+      ctx.beginPath();
+      ctx.ellipse(ox, oy, Math.max(2, rW), Math.max(6, rH), Math.sin(ph) * 0.22, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 4. Twin tall central surging heat silhouette plumes behind hero shoulders
+    for (let s = -1; s <= 1; s += 2) {
+      const sway = Math.sin(t * 11 + s) * 6;
+      const px0 = p.x + s * 16 * heatBoost;
+      const pg = ctx.createLinearGradient(px0, p.y - 6, px0 + sway, p.y - 122 * heatBoost);
+      pg.addColorStop(0, 'rgba(130, 218, 255, 0.30)');
+      pg.addColorStop(0.5, 'rgba(220, 248, 255, 0.22)');
+      pg.addColorStop(1, 'rgba(164, 120, 255, 0)');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.moveTo(px0 - 18 * heatBoost, p.y - 6);
+      ctx.quadraticCurveTo(px0 - 24 * heatBoost + sway * 0.4, p.y - 68 * heatBoost, px0 + sway, p.y - (118 + Math.sin(t * 14 + s) * 10) * heatBoost);
+      ctx.quadraticCurveTo(px0 + 22 * heatBoost + sway * 0.4, p.y - 66 * heatBoost, px0 + 18 * heatBoost, p.y - 6);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // 5. Flickering silver-cyan aura lightning tendrils snapping around silhouette
+    const tickArc = Math.floor(t * 18);
+    for (let k = 0; k < 2; k++) {
+      const seed = tickArc * 13 + k * 7;
+      const ang = ((seed * 1.618) % 1) * Math.PI * 2;
+      const rad0 = 26 * heatBoost;
+      let ax = p.x + Math.cos(ang) * rad0;
+      let ay = p.y - 44 + Math.sin(ang) * 34 * heatBoost;
+      ctx.strokeStyle = k === 0 ? 'rgba(235, 252, 255, 0.65)' : 'rgba(118, 218, 255, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      for (let seg = 1; seg <= 3; seg++) {
+        const jx = Math.sin(seed * 3.1 + seg * 4.7) * 12;
+        const jy = -10 - Math.abs(Math.cos(seed * 2.3 + seg * 5.1)) * 12;
+        ax += Math.cos(ang) * 8 + jx * 0.6;
+        ay += jy;
+        ctx.lineTo(ax, ay);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   const blink = p.invuln > 0 && p.hurtTimer <= 0 && !p.dead && Math.floor(p.invuln * 18) % 2 === 0;
   let prog = null;
   if (p.anim === 'atk1' || p.anim === 'atk2' || p.anim === 'atk3' || p.anim === 'uppercut') {
@@ -2299,10 +2857,11 @@ function drawPlayer(p) {
   drawAnim30(ctx, 'hero', p.anim, p.animT, p.x, p.y, p.facing, 1.08, {
     alpha: blink ? 0.52 : 1,
     flash: p.hurtTimer > 0.24,
+    awakened: showAwakened,
   }, prog);
 
   drawManaMotes(true);
-  drawRosePetals(true);
+  drawRosaryOrbs(true);
 
   // RELIC VISUAL 6 — Inferno Grimoire / Charge Fireball: swirling flame ring + charge meter at casting hand!
   if (p.spellCharging && !p.dead) {
@@ -2394,6 +2953,59 @@ function drawProjectile(pr) {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(pr.x, pr.y, glowR, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
     drawAnim30(ctx, pr.sprite, 'loop', pr.animT || state.time, pr.x, pr.y, pr.vx >= 0 ? 1 : -1, isHell ? 1.12 : isFire ? 1.06 : 0.92);
+  } else if (pr.type === 'ultra_blade') {
+    const prog = Math.min(1, Math.max(0, 1 - pr.life / Math.max(0.01, pr.maxLife || 0.80)));
+    const fade = Math.min(1, pr.life / Math.max(0.01, (pr.maxLife || 0.80) * 0.30));
+    const r = (pr.radius || 124) * (1.0 + prog * 0.14);
+    const thick = (pr.thick || 48) * (0.95 + 0.15 * Math.sin(prog * Math.PI));
+    const cx = pr.cx ?? -12;
+    const cy = pr.cy ?? 0;
+    const a0 = pr.a0 ?? -1.06;
+    const a1 = pr.a1 ?? 1.06;
+    const span = a1 - a0;
+
+    ctx.save();
+    ctx.translate(pr.x, pr.y);
+    ctx.scale(pr.facing || 1, 1);
+    if (pr.style === 'uppercut') ctx.rotate(-0.22);
+    ctx.globalCompositeOperation = 'lighter';
+
+    // 1. Wide astral bloom extending across the entire flying blade crescent
+    ctx.globalAlpha = fade * 0.42;
+    ctx.fillStyle = pr.glow || 'rgba(130, 175, 255, 0.72)';
+    traceTaperedCrescent(ctx, cx, cy, r + 3, a0, a1, thick * 1.48, 0.46, 0);
+    ctx.fill();
+
+    // 2. Cosmic vivid outer energy crescent matching full swing arc
+    ctx.globalAlpha = fade * 0.90;
+    ctx.fillStyle = pr.outer || '#84c6ff';
+    traceTaperedCrescent(ctx, cx, cy, r, a0, a1, thick * 1.0, 0.42, 0.07);
+    ctx.fill();
+
+    // 3. Electric silver-cyan mid plasma crescent pulled forward to cutting edge
+    ctx.globalAlpha = fade * 0.96;
+    ctx.fillStyle = pr.mid || '#d8f4ff';
+    traceTaperedCrescent(ctx, cx + 2, cy, r + thick * 0.08, a0 + span * 0.06, a1 - span * 0.02, thick * 0.62, 0.45, 0.04);
+    ctx.fill();
+
+    // 4. Blinding pure white razor leading edge
+    ctx.globalAlpha = Math.min(1, fade * 1.12);
+    ctx.fillStyle = pr.core || '#ffffff';
+    traceTaperedCrescent(ctx, cx + 4, cy, r + thick * 0.16, a0 + span * 0.12, a1 - span * 0.04, thick * 0.30, 0.50, 0);
+    ctx.fill();
+
+    // 5. Twin satellite speed ribbons along the wide crescent wake
+    ctx.globalAlpha = fade * 0.70;
+    ctx.fillStyle = pr.mid || '#d8f4ff';
+    traceTaperedCrescent(ctx, cx - 4, cy, r * 1.11, a0 + span * 0.08, a1 - span * 0.05, Math.max(6, thick * 0.20), 0.50, 0.04);
+    ctx.fill();
+
+    ctx.globalAlpha = fade * 0.66;
+    ctx.fillStyle = pr.core || '#ffffff';
+    traceTaperedCrescent(ctx, cx + 2, cy, r * 0.84, a0 + span * 0.04, a1 - span * 0.08, Math.max(5, thick * 0.16), 0.50, 0);
+    ctx.fill();
+
+    ctx.restore();
   } else if (pr.type === 'crimson_wave') {
     ctx.save();
     ctx.translate(pr.x, pr.y);
@@ -2595,9 +3207,11 @@ function drawBossDialogue(dl) {
   ctx.fillRect(px - 2, py - 2, pSize + 4, pSize + 4);
   ctx.save();
   ctx.beginPath(); ctx.rect(px, py, pSize, pSize); ctx.clip();
-  drawFrame(ctx, isHero ? 'portrait' : def.portrait, 0, px + pSize / 2, py + pSize / 2, isHero ? 1 : -1, 1.38);
+  drawFrame(ctx, isHero ? 'portrait' : def.portrait, 0, px + pSize / 2, py + pSize / 2, isHero ? 1 : -1, 1.38, {
+    awakened: isHero && !!(state.player && state.player.awakened),
+  });
   ctx.restore();
-  ctx.strokeStyle = isHero ? '#a8c8ff' : def.accent;
+  ctx.strokeStyle = isHero ? (state.player && state.player.awakened ? '#d6f4ff' : '#a8c8ff') : def.accent;
   ctx.lineWidth = 2.5;
   ctx.strokeRect(px - 1, py - 1, pSize + 2, pSize + 2);
   ctx.strokeStyle = 'rgba(255,255,255,0.28)';
@@ -2665,10 +3279,10 @@ function drawHUD() {
   const cx = 56, cy = 54, R = 39;
   ctx.fillStyle = '#120e1c'; ctx.beginPath(); ctx.arc(cx, cy, R + 4, 0, Math.PI * 2); ctx.fill();
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R - 1, 0, Math.PI * 2); ctx.clip();
-  drawFrame(ctx, 'portrait', 0, cx, cy, 1, 0.94);
+  drawFrame(ctx, 'portrait', 0, cx, cy, 1, 0.94, { awakened: !!p.awakened });
   ctx.restore();
-  ctx.strokeStyle = '#6f4e22'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, cy, R + 1, 0, Math.PI * 2); ctx.stroke();
-  ctx.strokeStyle = '#e6c580'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R + 2, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = p.awakened ? '#4e84c4' : '#6f4e22'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(cx, cy, R + 1, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = p.awakened ? '#d8f4ff' : '#e6c580'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, R + 2, 0, Math.PI * 2); ctx.stroke();
 
   const bx = 104, hpY = 29, hpW = 228, barH = 14;
   ctx.font = 'bold 14px Georgia, serif'; ctx.textAlign = 'left';

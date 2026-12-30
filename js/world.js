@@ -329,7 +329,7 @@ export const ROOMS = {
       { x: 260, y: 368 - 12, drop: 'potion' },
       { x: 765, y: 368 - 12, drop: 'hp' },
     ],
-    relic: { id: 'rose_rosary', sprite: 'relic_gold', name: 'Rose Rosary', desc: '+10 ATK, wider Solar Gold slashes, orbiting petals & 3-blade Tempest!', x: 765, y: 368 - 56 },
+    relic: { id: 'rose_rosary', sprite: 'relic_gold', name: 'Rose Rosary', desc: '+10 ATK, wider Solar Gold slashes, orbiting crimson-gold orbs & 3-blade Tempest!', x: 765, y: 368 - 56 },
     enemies: [
       { type: 'cultist', x: 360, y: 285 },
       { type: 'hellhound', x: 520, y: GROUND_Y },

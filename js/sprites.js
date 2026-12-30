@@ -8,6 +8,8 @@ export const assets = {
   metaBase: null,
   atlasExt: null,
   metaExt: null,
+  atlasHeroUI: null,
+  metaHeroUI: null,
   bgs: {},
   ready: false,
 };
@@ -200,29 +202,36 @@ function loadImage(src) {
 
 export async function loadAllAssets() {
   const bgKeys = ['bridge', 'courtyard', 'cathedral', 'catacombs', 'library', 'clocktower', 'sanctum'];
-  const [atlasBase, metaBase, atlasExt, metaExt, ...bgImgs] = await Promise.all([
-    loadImage('/assets/atlas.webp'),
-    fetch('/assets/atlas_meta.json').then(r => r.json()),
-    loadImage('/assets/atlas_ext.webp'),
-    fetch('/assets/atlas_ext_meta.json').then(r => r.json()),
-    ...bgKeys.map(k => loadImage(`/assets/bg_${k}.jpg`)),
+  const [atlasBase, metaBase, atlasExt, metaExt, atlasHeroUI, metaHeroUI, ...bgImgs] = await Promise.all([
+    loadImage('./assets/atlas.webp'),
+    fetch('./assets/atlas_meta.json').then(r => r.json()),
+    loadImage('./assets/atlas_ext.webp'),
+    fetch('./assets/atlas_ext_meta.json').then(r => r.json()),
+    loadImage('./assets/atlas_hero_ui.webp'),
+    fetch('./assets/atlas_hero_ui_meta.json').then(r => r.json()),
+    ...bgKeys.map(k => loadImage(`./assets/bg_${k}.jpg`)),
   ]);
   assets.atlasBase = atlasBase;
   assets.metaBase = metaBase;
   assets.atlasExt = atlasExt;
   assets.metaExt = metaExt;
+  assets.atlasHeroUI = atlasHeroUI;
+  assets.metaHeroUI = metaHeroUI;
   bgKeys.forEach((k, i) => { assets.bgs[k] = bgImgs[i]; });
   assets.ready = true;
 }
 
-function resolveGroup(group) {
+function resolveGroup(group, awakened = false) {
+  if (awakened && assets.metaHeroUI && assets.metaHeroUI[group]) {
+    return { img: assets.atlasHeroUI, frames: assets.metaHeroUI[group] };
+  }
   if (assets.metaExt && assets.metaExt[group]) return { img: assets.atlasExt, frames: assets.metaExt[group] };
   if (assets.metaBase && assets.metaBase[group]) return { img: assets.atlasBase, frames: assets.metaBase[group] };
   return null;
 }
 
 export function drawFrame(ctx, group, idx, x, y, facing = 1, scale = 1, opts = {}) {
-  const entry = resolveGroup(group);
+  const entry = resolveGroup(group, !!opts.awakened);
   if (!entry || !entry.frames.length) return;
   const fIdx = ((idx % entry.frames.length) + entry.frames.length) % entry.frames.length;
   const f = entry.frames[fIdx];

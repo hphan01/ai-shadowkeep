@@ -197,6 +197,40 @@ export const AudioSys = {
     this.noise(big ? 0.48 : 0.26, big ? 0.38 : 0.24, big ? 380 : 620, 'lowpass');
     this.tone(big ? 115 : 165, big ? 0.42 : 0.24, 'sawtooth', big ? 0.24 : 0.16, 36);
   },
+  uiAwakenStart() {
+    if (!this.ctx || this.muted) return;
+    const rev = this.getReverb() || this.master;
+    // Deep cosmic void drop + ethereal silver shimmer
+    this.tone(98, 2.2, 'sine', 0.24, 55, 0, rev);
+    this.tone(196, 1.9, 'triangle', 0.11, 293.66, 0.15, rev);
+    this.tone(587.33, 1.6, 'sine', 0.08, 880, 0.35, rev);
+    this.noise(1.5, 0.12, 420, 'bandpass', 0.05);
+  },
+  uiHeartbeat(intense = false) {
+    if (!this.ctx || this.muted) return;
+    const v = intense ? 0.34 : 0.24;
+    this.tone(68, 0.16, 'sine', v, 38, 0);
+    this.tone(56, 0.24, 'sine', v * 0.88, 32, 0.19);
+    if (intense) this.noise(0.18, 0.12, 1800, 'highpass', 0.16);
+  },
+  uiSpark(progress = 0.5) {
+    if (!this.ctx || this.muted) return;
+    const rev = this.getReverb() || this.master;
+    const base = 420 + progress * 680;
+    this.noise(0.08, 0.12, 2600 + progress * 2400, 'bandpass');
+    this.tone(base, 0.16, 'sine', 0.075, base * 1.45, 0, rev);
+  },
+  uiBurst() {
+    if (!this.ctx || this.muted) return;
+    const rev = this.getReverb() || this.master;
+    // Blinding Ultra Instinct silver-cosmic awakening chord + roaring astral wind
+    this.tone(65.41, 2.4, 'sawtooth', 0.18, 49, 0, rev);
+    this.tone(130.81, 2.2, 'triangle', 0.22, 130.81, 0, rev);
+    [261.63, 392.0, 523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((n, i) => {
+      this.tone(n, 2.1 - i * 0.12, i % 2 === 0 ? 'sine' : 'triangle', 0.14, n * 1.005, i * 0.03, rev);
+    });
+    this.noise(1.85, 0.28, 1250, 'bandpass', 0.02);
+  },
   getReverb() {
     if (!this.ctx) return null;
     if (this._reverb) return this._reverb;
