@@ -5,10 +5,16 @@ const mBase = JSON.parse(fs.readFileSync('assets/atlas_meta.json', 'utf8'));
 const mExt = JSON.parse(fs.readFileSync('assets/atlas_ext_meta.json', 'utf8'));
 const bImg = await sharp('assets/atlas.webp').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 const eImg = await sharp('assets/atlas_ext.webp').ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+const bMask = fs.existsSync('/tmp/sword_mask_base.png')
+  ? await sharp('/tmp/sword_mask_base.png').raw().toBuffer({ resolveWithObject: true })
+  : null;
+const eMask = fs.existsSync('/tmp/sword_mask_ext.png')
+  ? await sharp('/tmp/sword_mask_ext.png').raw().toBuffer({ resolveWithObject: true })
+  : null;
 
 const GROUPS = [
   'idle', 'run', 'jump', 'atk1', 'atk2', 'atk3', 'dash', 'spell', 'hurt', 'die',
-  'hero_uppercut', 'hero_parry', 'hero_crouch', 'portrait'
+  'hero_uppercut', 'hero_parry', 'hero_crouch', 'crouch_slash', 'plunge', 'portrait'
 ];
 
 function isSkin(r, g, b, a) {
@@ -28,7 +34,7 @@ function isHairCandidate(r, g, b, a, allowVioletTint = false) {
   return (b >= r - 6) && (maxC >= 18);
 }
 
-function findFaceCluster(pixels, w, h, group, idx) {
+function findFaceCluster(pixels, w, h, group, idx, swordMask = null) {
   let sx0 = 0, sx1 = w - 1, sy0 = 0, sy1 = Math.floor(h * 0.72);
   if (group === 'dash' && idx === 1) { sx0 = Math.floor(w * 0.55); sy1 = Math.floor(h * 0.65); }
   if (group === 'hero_uppercut') {
@@ -40,7 +46,7 @@ function findFaceCluster(pixels, w, h, group, idx) {
       sy0 = Math.floor(h * 0.05); sy1 = Math.floor(h * 0.58);
     }
   }
-  if (group === 'atk2' || group === 'atk3') sy1 = Math.floor(h * 0.58);
+  if (group === 'atk2' || group === 'atk3' || group === 'spell' || group === 'hero_parry' || group === 'plunge' || group === 'crouch_slash') sy1 = h - 1;
   if (group === 'die') sy1 = h - 1;
   if (group === 'portrait') { sx0 = 24; sx1 = 72; sy0 = 26; sy1 = 76; }
 
@@ -50,6 +56,7 @@ function findFaceCluster(pixels, w, h, group, idx) {
     for (let x = sx0; x <= sx1; x++) {
       const i = y * w + x;
       if (visited[i]) continue;
+      if (swordMask && swordMask[i]) continue;
       const p = i * 4;
       if (!isSkin(pixels[p], pixels[p+1], pixels[p+2], pixels[p+3])) continue;
       const q = [[x, y]];
@@ -64,7 +71,7 @@ function findFaceCluster(pixels, w, h, group, idx) {
           const nx = cx + dx, ny = cy + dy;
           if (nx < sx0 || nx > sx1 || ny < sy0 || ny > sy1) continue;
           const ni = ny * w + nx;
-          if (visited[ni]) continue;
+          if (visited[ni] || (swordMask && swordMask[ni])) continue;
           const np = ni * 4;
           if (isSkin(pixels[np], pixels[np+1], pixels[np+2], pixels[np+3])) {
             visited[ni] = 1;
@@ -83,6 +90,12 @@ function findFaceCluster(pixels, w, h, group, idx) {
   return best;
 }
 
+function isGeomSword() {
+  return false;
+}
+
+const FACE_OVERRIDE = {};
+
 const processedFrames = {};
 let auditWarnings = [];
 
@@ -90,12 +103,14 @@ for (const group of GROUPS) {
   const isExt = !!mExt[group];
   const frames = isExt ? mExt[group] : mBase[group];
   const src = isExt ? eImg : bImg;
+  const srcMask = isExt ? eMask : bMask;
   processedFrames[group] = [];
 
   for (let idx = 0; idx < frames.length; idx++) {
     const f = frames[idx];
     const w = f.w, h = f.h;
     const buf = Buffer.alloc(w * h * 4);
+    const swordMask = new Uint8Array(w * h);
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
         const si = ((f.y + y) * src.info.width + (f.x + x)) * 4;
@@ -104,10 +119,17 @@ for (const group of GROUPS) {
         buf[di+1] = src.data[si+1];
         buf[di+2] = src.data[si+2];
         buf[di+3] = src.data[si+3];
+        if (srcMask) {
+          const mCh = srcMask.info.channels;
+          swordMask[y * w + x] = srcMask.data[((f.y + y) * srcMask.info.width + (f.x + x)) * mCh] > 120 ? 1 : 0;
+        }
+        if (isGeomSword(group, idx, x, y)) {
+          swordMask[y * w + x] = 1;
+        }
       }
     }
 
-    const face = findFaceCluster(buf, w, h, group, idx);
+    const face = FACE_OVERRIDE[`${group}:${idx}`] || findFaceCluster(buf, w, h, group, idx, swordMask);
     const hairMask = new Uint8Array(w * h);
     let hairCount = 0;
 
@@ -215,6 +237,7 @@ for (const group of GROUPS) {
         for (let x = seedX0; x <= seedX1; x++) {
           if (group === 'hero_uppercut' && x < face.minX - 9) continue;
           const i = y * w + x;
+          if (swordMask && swordMask[i]) continue;
           const p = i * 4;
           const ex = (x - headCx) / 18.0;
           const ey = (y - headCy) / 19.0;
@@ -224,10 +247,23 @@ for (const group of GROUPS) {
           }
         }
       }
+      if (group === 'hero_parry' && idx === 2) {
+        for (let y = 74; y <= 96; y++) {
+          for (let x = 48; x <= Math.min(w - 1, 70); x++) {
+            const i = y * w + x;
+            if (swordMask && swordMask[i]) continue;
+            const p = i * 4;
+            if (!hairMask[i] && isHairCandidate(buf[p], buf[p+1], buf[p+2], buf[p+3], false)) {
+              hairMask[i] = 1; q.push([x, y]);
+            }
+          }
+        }
+      }
       if (q.length < 8) {
         for (let y = Math.max(0, Math.floor(face.minY - 6)); y <= Math.min(h - 1, Math.floor(face.maxY)); y++) {
           for (let x = Math.max(0, Math.floor(face.minX - 10)); x <= Math.min(w - 1, Math.floor(face.maxX)); x++) {
             const i = y * w + x;
+            if (swordMask && swordMask[i]) continue;
             const p = i * 4;
             if (!hairMask[i] && isHairCandidate(buf[p], buf[p+1], buf[p+2], buf[p+3], isSpellGlow)) {
               hairMask[i] = 1; q.push([x, y]);
@@ -252,7 +288,7 @@ for (const group of GROUPS) {
           if (group === 'hero_uppercut' && nx < face.minX - 9) continue;
 
           const ni = ny * w + nx;
-          if (hairMask[ni]) continue;
+          if (hairMask[ni] || (swordMask && swordMask[ni])) continue;
           const np = ni * 4;
           const allowV = isSpellGlow && ny <= face.minY + 1 && nx <= face.maxX + 5;
           if (isHairCandidate(buf[np], buf[np+1], buf[np+2], buf[np+3], allowV)) {
@@ -316,7 +352,7 @@ for (const group of GROUPS) {
     if (group !== 'portrait') for (let y = 1; y < h - 1; y++) {
       for (let x = 1; x < w - 1; x++) {
         const i = y * w + x;
-        if (hairMask[i]) continue;
+        if (hairMask[i] || (swordMask && swordMask[i])) continue;
         const p = i * 4;
         if (buf[p+3] < 160) continue;
         const lum = 0.299 * buf[p] + 0.587 * buf[p+1] + 0.114 * buf[p+2];
@@ -334,12 +370,12 @@ for (const group of GROUPS) {
   }
 }
 
-console.log('Audit warnings:', auditWarnings.length ? auditWarnings : 'NONE! All 55 frames clean.');
+console.log('Audit warnings:', auditWarnings.length ? auditWarnings : 'NONE! All 60 frames clean.');
 for (const g of GROUPS) {
   console.log(g.padEnd(15), processedFrames[g].map(x => x.hairCount).join(', '));
 }
 
-const ATLAS_W = 1024;
+const ATLAS_W = 1280;
 const PAD = 2;
 let cx = PAD, cy = PAD, rowH = 0;
 const placements = [];

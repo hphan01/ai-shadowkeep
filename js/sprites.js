@@ -16,8 +16,8 @@ export const assets = {
 
 // Canonical natural facing direction of each sprite group (+1 = faces right, -1 = faces left)
 export const NATURAL_FACING = {
-  idle: 1, run: 1, jump: 1, atk1: 1, atk2: 1, atk3: 1, dash: 1, spell: 1, hurt: 1, die: 1,
-  hero_uppercut: 1, hero_parry: 1, hero_crouch: 1,
+  idle: 1, run: 1, jump: 1, atk1: 1, atk2: 1, atk3: 1, dash: 1, plunge: 1, spell: 1, hurt: 1, die: 1,
+  hero_uppercut: 1, hero_parry: 1, hero_crouch: 1, crouch_slash: 1,
   portrait: 1, spell_bolt: 1,
   // Legacy enemy sprites in atlas.webp naturally face RIGHT (skeleton[1] mirrored -> corrected via FRAME_FLIP!)
   skeleton: 1, bat: 1, knight: 1, wraith: 1,
@@ -34,13 +34,13 @@ export const NATURAL_FACING = {
 };
 
 // Individual sprite frames that face opposite their group's natural direction
-const FRAME_FLIP = {
+export const FRAME_FLIP = {
   'skeleton:1': true,
   'boss:0': true,
 };
 
 // Torso- and feet-locked anchor overrides so enemies NEVER jump sideways/vertically between frames!
-const ANCHOR_OVERRIDE = {
+export const ANCHOR_OVERRIDE = {
   // Flying enemies: torso-center anchored (paired with drawY = e.y - e.h * 0.5 in main.js)
   'gargoyle:0': { ax: 52, ay: 47 },
   'gargoyle:1': { ax: 82, ay: 44 },
@@ -96,19 +96,20 @@ function hold(entries) {
 // Total sequence lengths guarantee fluid 30 fps frame stepping (1 tick = 1/30s = 33.33ms).
 export const ANIM_MAP = {
   hero: {
-    idle:     { fps: 30, loop: true,  seq: hold([['idle',0,4],['idle',1,4],['idle',2,4],['idle',3,4],['idle',4,4],['idle',5,4]]) },
+    idle:     { fps: 30, loop: true,  seq: hold([['idle',0,5],['idle',1,5],['idle',2,5],['idle',3,5],['idle',4,5]]) },
     run:      { fps: 30, loop: true,  seq: hold([['run',0,2],['run',1,2],['run',2,2],['run',3,2],['run',4,2],['run',5,2],['run',6,2],['run',7,2]]) },
     jump:     { fps: 30, loop: false, seq: hold([['jump',0,2],['jump',1,3],['jump',2,4],['jump',3,5],['jump',4,4],['jump',5,4]]) },
     crouch:   { fps: 30, loop: true,  seq: hold([['hero_crouch',0,12],['hero_crouch',1,12],['hero_crouch',2,12]]) },
-    guard:    { fps: 30, loop: true,  seq: hold([['hero_parry',0,6],['hero_parry',1,6],['hero_parry',2,6]]) },
-    atk1:     { fps: 30, loop: false, seq: hold([['atk1',0,2],['atk1',1,2],['atk1',2,2],['atk1',3,2]]) },
-    atk2:     { fps: 30, loop: false, seq: hold([['atk2',0,3],['atk2',1,3],['atk2',2,3]]) },
-    atk3:     { fps: 30, loop: false, seq: hold([['atk3',0,3],['atk3',1,3],['atk3',2,4]]) },
-    uppercut: { fps: 30, loop: false, seq: hold([['hero_uppercut',0,2],['hero_uppercut',1,3],['hero_uppercut',2,5],['hero_uppercut',3,3]]) },
-    plunge:   { fps: 30, loop: true,  seq: hold([['atk1',1,2],['atk3',1,2],['jump',4,2]]) },
+    crouch_slash: { fps: 30, loop: false, seq: hold([['crouch_slash',0,2],['crouch_slash',1,2],['crouch_slash',2,3],['crouch_slash',3,2],['crouch_slash',4,2],['crouch_slash',5,2]]) },
+    guard:    { fps: 30, loop: false, seq: hold([['hero_parry',0,4],['hero_parry',1,6],['hero_parry',2,8]]) },
+    atk1:     { fps: 30, loop: false, seq: hold([['atk1',0,2],['atk1',1,2],['atk1',2,2],['atk1',3,2],['atk1',4,3],['atk1',5,2],['atk1',6,2],['atk1',7,2]]) },
+    atk2:     { fps: 30, loop: false, seq: hold([['atk2',0,2],['atk2',1,2],['atk2',2,2],['atk2',3,3],['atk2',4,2],['atk2',5,2],['atk2',6,2],['atk2',7,2]]) },
+    atk3:     { fps: 30, loop: false, seq: hold([['atk3',0,2],['atk3',1,2],['atk3',2,2],['atk3',3,2],['atk3',4,2],['atk3',5,4],['atk3',6,2],['atk3',7,2],['atk3',8,2],['atk3',9,2]]) },
+    uppercut: { fps: 30, loop: false, seq: hold([['hero_uppercut',0,2],['hero_uppercut',1,2],['hero_uppercut',2,2],['hero_uppercut',3,3],['hero_uppercut',4,2],['hero_uppercut',5,2],['hero_uppercut',6,2],['hero_uppercut',7,2]]) },
+    plunge:   { fps: 30, loop: true,  seq: hold([['plunge',0,2],['plunge',1,2],['plunge',2,2],['plunge',3,2],['plunge',4,2],['plunge',5,2]]) },
     dash:     { fps: 30, loop: false, seq: hold([['dash',0,2],['dash',1,4],['dash',2,2]]) },
     backdash: { fps: 30, loop: false, seq: hold([['jump',5,2],['dash',2,3],['dash',0,2]]) },
-    spell:    { fps: 30, loop: false, seq: hold([['spell',0,3],['spell',1,3],['spell',2,3],['spell',3,3]]) },
+    spell:    { fps: 30, loop: false, seq: hold([['spell',0,2],['spell',1,2],['spell',2,2],['spell',3,2],['spell',4,3],['spell',5,2],['spell',6,2],['spell',7,2]]) },
     hurt:     { fps: 30, loop: false, seq: hold([['hurt',0,3],['hurt',1,3],['hurt',2,4]]) },
     die:      { fps: 30, loop: false, seq: hold([['die',0,4],['die',1,5],['die',2,5],['die',3,8]]) },
   },
@@ -202,13 +203,14 @@ function loadImage(src) {
 
 export async function loadAllAssets() {
   const bgKeys = ['bridge', 'courtyard', 'cathedral', 'catacombs', 'library', 'clocktower', 'sanctum'];
+  const V = '?v=guts5';
   const [atlasBase, metaBase, atlasExt, metaExt, atlasHeroUI, metaHeroUI, ...bgImgs] = await Promise.all([
-    loadImage('./assets/atlas.webp'),
-    fetch('./assets/atlas_meta.json').then(r => r.json()),
-    loadImage('./assets/atlas_ext.webp'),
-    fetch('./assets/atlas_ext_meta.json').then(r => r.json()),
-    loadImage('./assets/atlas_hero_ui.webp'),
-    fetch('./assets/atlas_hero_ui_meta.json').then(r => r.json()),
+    loadImage(`./assets/atlas.webp${V}`),
+    fetch(`./assets/atlas_meta.json${V}`).then(r => r.json()),
+    loadImage(`./assets/atlas_ext.webp${V}`),
+    fetch(`./assets/atlas_ext_meta.json${V}`).then(r => r.json()),
+    loadImage(`./assets/atlas_hero_ui.webp${V}`),
+    fetch(`./assets/atlas_hero_ui_meta.json${V}`).then(r => r.json()),
     ...bgKeys.map(k => loadImage(`./assets/bg_${k}.jpg`)),
   ]);
   assets.atlasBase = atlasBase;
@@ -238,6 +240,7 @@ export function drawFrame(ctx, group, idx, x, y, facing = 1, scale = 1, opts = {
   const ov = ANCHOR_OVERRIDE[`${group}:${fIdx}`];
   const ax = ov ? ov.ax : f.ax;
   const ay = ov ? ov.ay : f.ay;
+  const effScale = scale;
   const nat = (NATURAL_FACING[group] || 1) * (FRAME_FLIP[`${group}:${fIdx}`] ? -1 : 1);
   const flipX = facing * nat < 0;
 
@@ -252,8 +255,8 @@ export function drawFrame(ctx, group, idx, x, y, facing = 1, scale = 1, opts = {
   ctx.drawImage(
     entry.img,
     f.x, f.y, f.w, f.h,
-    Math.round(-ax * scale), Math.round(-ay * scale),
-    Math.round(f.w * scale), Math.round(f.h * scale)
+    Math.round(-ax * effScale), Math.round(-ay * effScale),
+    Math.round(f.w * effScale), Math.round(f.h * effScale)
   );
   ctx.restore();
 }

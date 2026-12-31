@@ -12,7 +12,16 @@ const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
 const CANONICAL_BASE = 'https://hphan01.github.io/ai-shadowkeep';
 
-app.use('/assets', express.static(path.join(__dirname, 'assets'), { dotfiles: 'ignore', maxAge: '1h' }));
+app.use('/assets', express.static(path.join(__dirname, 'assets'), {
+  dotfiles: 'ignore',
+  setHeaders: (res, filePath) => {
+    if (filePath.endsWith('.webp') || filePath.endsWith('.json') || filePath.endsWith('.png')) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+    }
+  }
+}));
 app.use('/js', express.static(path.join(__dirname, 'js'), { dotfiles: 'ignore' }));
 
 app.get('/favicon.ico', (req, res) => {
@@ -38,6 +47,11 @@ function sendHtml(req, res) {
     : rawHtml;
   res.type('html').send(html);
 }
+
+app.get(['/atlas', '/atlas.html'], (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+  res.sendFile(path.join(__dirname, 'atlas.html'));
+});
 
 app.get('/', sendHtml);
 

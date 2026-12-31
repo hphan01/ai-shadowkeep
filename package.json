@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "build": "node --check server.js && node --check js/world.js && node --check js/audio.js && node --check js/sprites.js && node --check js/main.js",
-    "lint": "node --check server.js && node --check js/world.js && node --check js/audio.js && node --check js/sprites.js && node --check js/main.js",
+    "build": "node --check server.js && node --check js/world.js && node --check js/audio.js && node --check js/sprites.js && node --check js/main.js && node --check js/atlas-viewer.js",
+    "lint": "node --check server.js && node --check js/world.js && node --check js/audio.js && node --check js/sprites.js && node --check js/main.js && node --check js/atlas-viewer.js",
     "start": "node server.js"
   },
   "dependencies": {

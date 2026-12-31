@@ -2,6 +2,7 @@ import { W, H, GROUND_Y, BRIDGE_GROUND_Y, GRAVITY, groundYForRoom, ROOMS, ENEMY_
 import { AudioSys, VoiceSys } from './audio.js';
 import { assets, loadAllAssets, drawFrame, drawAnim30, ANIM_FPS } from './sprites.js';
 import { BIOME_ARCH, getPlatformSprite, getSidePortalSprite, getUpPortalSprite, getDownPortalSprite, getBalustradeSprite } from './arch.js';
+import { drawUltraAuraBack, drawUltraAuraFront } from './ultra-aura.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -480,6 +481,7 @@ function hurtPlayer(dmg, fromX, attacker = null) {
       p.mp = Math.min(p.maxMp, p.mp + 20);
       p.invuln = 0.45;
       p.guardTimer = 0.35;
+      p.animT = 8 / 30; // Snap straight to hero_parry:4 impact cleave and follow through 4->5->6->7
       state.hitstop = 0.08;
       state.shake = 8;
       AudioSys.parry(true);
@@ -818,7 +820,7 @@ function updatePlayer(dt) {
       if (keys.up && p.mp >= 30 && (p.relics.rose_rosary || p.lvl >= 3)) {
         // Immediate Rose Tempest 3-way fan!
         p.mp -= 30;
-        p.spellTimer = 0.42;
+        p.spellTimer = 0.44;
         p.spellFired = false;
         p.spellMode = 'tempest';
         p.anim = 'spell'; p.animT = 0;
@@ -861,7 +863,7 @@ function updatePlayer(dt) {
     const cost = tier === 2 ? 34 : tier === 1 ? 24 : 18;
     if (p.mp >= cost) {
       p.mp -= cost;
-      p.spellTimer = tier >= 1 ? 0.40 : 0.34;
+      p.spellTimer = 0.44;
       p.spellFired = false;
       p.spellMode = tier === 2 ? 'hellfire' : tier === 1 ? 'fireball' : 'bolt';
       p.anim = 'spell'; p.animT = 0;
@@ -875,7 +877,7 @@ function updatePlayer(dt) {
   if (p.spellTimer > 0) {
     p.spellTimer -= dt;
     p.anim = 'spell'; p.animT += dt;
-    if (!p.spellFired && p.spellTimer <= 0.17) {
+    if (!p.spellFired && p.spellTimer <= 0.22) {
       p.spellFired = true;
       const mult = hasFireTome ? 1.85 : 1.48;
       const pierce = hasFireTome ? 3 : 2;
@@ -978,7 +980,7 @@ function updatePlayer(dt) {
 
   if (p.atkTimer > 0) {
     p.atkTimer -= dt;
-    p.anim = p.specialMove === 'uppercut' ? 'uppercut' : p.specialMove === 'crouch_slash' ? 'atk1' : ('atk' + p.atkCombo);
+    p.anim = p.specialMove === 'uppercut' ? 'uppercut' : p.specialMove === 'crouch_slash' ? 'crouch_slash' : ('atk' + p.atkCombo);
     p.animT += dt;
     p.vx *= Math.pow(0.05, dt);
     p.x = Math.max(28, Math.min(W - 28, p.x + p.vx * dt));
@@ -991,8 +993,10 @@ function updatePlayer(dt) {
       }
     }
     const prog = 1 - p.atkTimer / p.atkDur;
-    if (!p.atkHitDone && prog >= 0.30) {
+    const hitAt = p.atkCombo === 3 ? 0.36 : 0.24;
+    if (!p.atkHitDone && prog >= hitAt) {
       p.atkHitDone = true;
+      triggerBladeSwingEffects(p);
       performSwordHitbox(p);
     }
     if (p.atkTimer <= 0) {
@@ -1260,11 +1264,12 @@ function updateCinematic(dt) {
 }
 
 function getSlashArcSpec(style) {
-  if (style === 'full') return { cx: -8, cy: 0, a0: -1.62, a1: 1.54, baseThick: 42 };
-  if (style === 'up') return { cx: -10, cy: 12, a0: 0.78, a1: -1.52, baseThick: 34 };
-  if (style === 'uppercut') return { cx: -10, cy: 8, a0: 0.92, a1: -1.50, baseThick: 36 };
-  if (style === 'low') return { cx: -14, cy: 4, a0: 0.68, a1: -0.76, baseThick: 24 };
-  return { cx: -12, cy: 0, a0: -1.06, a1: 1.06, baseThick: 30 };
+  if (style === 'full') return { cx: -8, cy: 0, a0: -1.62, a1: 1.54, baseThick: 42, sx: 0.96, sy: 1.06, rot: 0 };
+  if (style === 'uppercut') return { cx: -10, cy: 4, a0: 1.05, a1: -1.48, baseThick: 32, sx: 1.02, sy: 0.72, rot: -0.28 };
+  if (style === 'up') return { cx: -12, cy: 0, a0: 1.52, a1: -1.52, baseThick: 22, sx: 1.24, sy: 0.23, rot: -0.06 };
+  if (style === 'low') return { cx: -12, cy: 2, a0: -1.45, a1: 1.45, baseThick: 18, sx: 1.18, sy: 0.22, rot: 0.02 };
+  // Default ('h' / atk1): wide sleek horizontal wave!
+  return { cx: -12, cy: 0, a0: -1.52, a1: 1.52, baseThick: 22, sx: 1.24, sy: 0.23, rot: 0.05 };
 }
 
 function spawnUltraBladeWave(p, mode = 'h', slashRad = 124, style = 'h', tier = null) {
@@ -1274,25 +1279,39 @@ function spawnUltraBladeWave(p, mode = 'h', slashRad = 124, style = 'h', tier = 
   const isHeavy = mode === 'combo3';
   const isUp = mode === 'uppercut';
   const isLow = mode === 'low';
-  const speed = isHeavy ? 800 : 730;
-  const vx = p.facing * (isUp ? speed * 0.88 : speed);
-  const vy = isUp ? -260 : (mode === 'combo2' ? -52 : 0);
-  const yOff = isLow ? 24 : isUp ? 52 : (mode === 'combo2' ? 46 : mode === 'combo3' ? 42 : 40);
+  const speed = isHeavy ? 800 : 740;
+  const vx = p.facing * (isUp ? speed * 0.82 : speed);
+  const vy = isUp ? -350 : (mode === 'combo2' ? -22 : mode === 'h' ? 14 : 0);
+  const yOff = isLow ? 24 : isUp ? 60 : (mode === 'combo2' ? 37 : mode === 'combo3' ? 42 : 34);
+  const spawnX = p.x + p.facing * (isUp ? 12 : 14);
+  const spawnY = p.y - yOff;
+
+  // Immediate particle burst erupting directly from the Dragonslayer cutting edge
+  for (let k = 0; k < 14; k++) {
+    const frac = k / 13;
+    const bx = spawnX + p.facing * (28 + frac * 48);
+    const by = spawnY + (isUp ? -frac * 34 : (frac - 0.5) * 14);
+    spawnParticles(bx, by, 1, k % 2 === 0 ? '#ffffff' : (activeTier.mid || '#9ae8ff'), 45, 190, 0.28, isUp ? -140 : -20, 3.0);
+  }
+
   state.projectiles.push({
     fromPlayer: true,
     type: 'ultra_blade',
     style,
-    x: p.x + p.facing * 24,
-    y: p.y - yOff,
+    x: spawnX,
+    y: spawnY,
     vx,
     vy,
     facing: p.facing,
     radius: slashRad,
-    thick: spec.baseThick * (activeTier.widthMult || 1.62),
+    thick: spec.baseThick * (activeTier.widthMult || 1.55),
     cx: spec.cx,
     cy: spec.cy,
     a0: spec.a0,
     a1: spec.a1,
+    sx: spec.sx ?? 1,
+    sy: spec.sy ?? 1,
+    rot: spec.rot ?? 0,
     glow: activeTier.glow || 'rgba(130, 175, 255, 0.72)',
     outer: activeTier.outer || '#84c6ff',
     mid: activeTier.mid || '#d8f4ff',
@@ -1308,11 +1327,50 @@ function spawnUltraBladeWave(p, mode = 'h', slashRad = 124, style = 'h', tier = 
   });
 }
 
+function triggerBladeSwingEffects(p) {
+  const tier = getSwordTier(p);
+  if (p.specialMove === 'uppercut') {
+    const upRad = Math.round(98 * tier.rangeMult);
+    spawnSlash(p.x + p.facing * 14, p.y - 58, p.facing, 'uppercut', tier.outer, Math.round(upRad * 0.9), 0.20, tier);
+    spawnParticles(p.x + p.facing * 36, p.y - 68, 16, tier.idx >= 2 ? tier.mid : '#ffb838', 55, 220, 0.38, -120, 3.2);
+    spawnParticles(p.x + p.facing * 42, p.y - 84, 10, '#fff2a8', 40, 180, 0.28, -160, 2.8);
+    if (p.awakened) {
+      spawnUltraBladeWave(p, 'uppercut', upRad, 'uppercut', tier);
+    }
+    return;
+  }
+  if (p.specialMove === 'crouch_slash') {
+    const lowRad = Math.round(74 * tier.rangeMult);
+    spawnSlash(p.x + p.facing * 16, p.y - 24, p.facing, 'low', tier.outer, lowRad, 0.19, tier);
+    spawnParticles(p.x + p.facing * 52, p.y - 24, 8, tier.mid, 50, 190, 0.28, -20, 2.8);
+    if (p.awakened) spawnUltraBladeWave(p, 'low', lowRad, 'low', tier);
+    return;
+  }
+  const combo = p.atkCombo || 1;
+  const baseRad = combo === 3 ? 104 : combo === 2 ? 88 : 80;
+  const slashRad = Math.round(baseRad * tier.rangeMult);
+  const slashStyle = combo === 3 ? 'full' : (combo === 2 ? 'up' : 'h');
+  spawnSlash(
+    p.x + p.facing * 16,
+    p.y - (combo === 2 ? 37 : combo === 3 ? 42 : 34),
+    p.facing,
+    slashStyle,
+    tier.outer,
+    slashRad,
+    combo === 3 ? 0.25 : 0.20,
+    tier
+  );
+  if (p.awakened) {
+    spawnUltraBladeWave(p, combo === 3 ? 'combo3' : combo === 2 ? 'combo2' : 'h', slashRad, slashStyle, tier);
+  }
+  spawnParticles(p.x + p.facing * (40 + slashRad * 0.36), p.y - 36, combo === 3 ? 12 : 8, tier.mid, 50, 210, 0.30, -30, 3);
+}
+
 function startComboAttack(p, combo, moveX) {
   if (moveX !== 0) p.facing = moveX;
   p.specialMove = null;
   p.atkCombo = combo;
-  p.atkDur = combo === 3 ? 0.34 : combo === 2 ? 0.28 : 0.22;
+  p.atkDur = combo === 3 ? 0.42 : combo === 2 ? 0.34 : 0.28;
   p.atkTimer = p.atkDur;
   p.atkHitDone = false;
   p.atkBuffer = false;
@@ -1320,25 +1378,6 @@ function startComboAttack(p, combo, moveX) {
   p.vx = p.facing * (combo === 3 ? 215 : combo === 2 ? 155 : 95);
   swingCounter++;
   AudioSys.slash(combo);
-  const tier = getSwordTier(p);
-  const baseRad = combo === 3 ? 96 : combo === 2 ? 80 : 72;
-  const slashRad = Math.round(baseRad * tier.rangeMult);
-  const slashStyle = combo === 3 ? 'full' : (combo === 2 ? 'up' : 'h');
-  spawnSlash(
-    p.x + p.facing * 24,
-    p.y - (combo === 2 ? 46 : combo === 3 ? 42 : 40),
-    p.facing,
-    slashStyle,
-    tier.outer,
-    slashRad,
-    combo === 3 ? 0.26 : 0.21,
-    tier
-  );
-  if (p.awakened) {
-    spawnUltraBladeWave(p, combo === 3 ? 'combo3' : combo === 2 ? 'combo2' : 'h', slashRad, slashStyle, tier);
-  }
-  // Crisp cutting-edge spark burst colored by sword upgrade tier
-  spawnParticles(p.x + p.facing * (34 + slashRad * 0.42), p.y - 42, combo === 3 ? 12 : 6, tier.mid, 50, 210, 0.30, -30, 3);
   if (combo >= 2 && p.grounded) {
     spawnParticles(p.x - p.facing * 26, p.y - 6, combo === 3 ? 12 : 7, 'rgba(225,215,235,0.65)', 35, 130, 0.42, -25, 5);
   }
@@ -1348,33 +1387,21 @@ function startSpecialAttack(p, type, moveX) {
   if (moveX !== 0) p.facing = moveX;
   p.specialMove = type;
   p.atkCombo = 0;
-  p.atkDur = type === 'uppercut' ? 0.38 : 0.22;
+  p.atkDur = type === 'uppercut' ? 0.44 : 0.24;
   p.atkTimer = p.atkDur;
   p.atkHitDone = false;
   p.atkBuffer = false;
-  p.anim = type === 'uppercut' ? 'uppercut' : 'atk1';
+  p.anim = type === 'uppercut' ? 'uppercut' : type === 'crouch_slash' ? 'crouch_slash' : 'atk1';
   p.animT = 0;
   swingCounter++;
-  const tier = getSwordTier(p);
   if (type === 'uppercut') {
     p.vy = -465;
     p.vx = p.facing * 125;
     p.grounded = false;
     AudioSys.slash(4);
-    // Warm golden-orange-white ember burst complementing the baked Ryuenjin flame crescent sprite + tier accent
-    spawnParticles(p.x + p.facing * 26, p.y - 46, 16, tier.idx >= 2 ? tier.mid : '#ffb838', 55, 220, 0.38, -120, 3.2);
-    spawnParticles(p.x + p.facing * 32, p.y - 68, 10, '#fff2a8', 40, 180, 0.28, -160, 2.8);
-    spawnParticles(p.x + p.facing * 20, p.y - 52, 8, tier.idx >= 2 ? tier.outer : '#ff4d1a', 50, 195, 0.42, -90, 3);
-    if (p.awakened) {
-      const upRad = Math.round(92 * tier.rangeMult);
-      spawnUltraBladeWave(p, 'uppercut', upRad, 'uppercut', tier);
-    }
   } else {
     p.vx = p.facing * 110;
     AudioSys.slash(1);
-    const lowRad = Math.round(68 * tier.rangeMult);
-    spawnSlash(p.x + p.facing * 26, p.y - 24, p.facing, 'low', tier.outer, lowRad, 0.19, tier);
-    if (p.awakened) spawnUltraBladeWave(p, 'low', lowRad, 'low', tier);
   }
 }
 
@@ -1382,7 +1409,7 @@ function performSwordHitbox(p) {
   const isUp = p.specialMove === 'uppercut';
   const isCr = p.specialMove === 'crouch_slash';
   const tier = getSwordTier(p);
-  const baseReach = isUp ? 98 : (p.atkCombo === 3 ? 132 : p.atkCombo === 2 ? 112 : 94);
+  const baseReach = isUp ? 106 : (p.atkCombo === 3 ? 144 : p.atkCombo === 2 ? 124 : 105);
   const reach = Math.round(baseReach * tier.rangeMult);
   const mult = isUp ? 1.38 : isCr ? 1.05 : (p.atkCombo === 3 ? 1.62 : p.atkCombo === 2 ? 1.28 : 1.0);
   const dmg = Math.round(p.atkPow * mult);
@@ -1949,16 +1976,24 @@ function updateProjectiles(dt) {
     pr.animT = (pr.animT || 0) + dt;
     if (pr.type === 'arcane_bolt' && Math.random() < 0.8) {
       spawnParticles(pr.x - pr.facing * 24, pr.y + (Math.random() - 0.5) * 14, 1, pr.sprite === 'bolt_amber' ? '#ffca64' : '#c084ff', 20, 60, 0.2, 0, 3);
-    } else if (pr.type === 'ultra_blade' && Math.random() < 0.95) {
+    } else if (pr.type === 'ultra_blade') {
       const prog = Math.min(1, Math.max(0, 1 - pr.life / Math.max(0.01, pr.maxLife || 0.80)));
-      const rad = (pr.radius || 124) * (1.0 + prog * 0.14);
-      const a0 = pr.a0 ?? -1.06, a1 = pr.a1 ?? 1.06;
-      const count = pr.style === 'full' ? 3 : 2;
+      const launchScale = 0.44 + 0.56 * Math.min(1, prog * 5.0);
+      const rad = (pr.radius || 124) * launchScale * (1.0 + prog * 0.14);
+      const a0 = pr.a0 ?? -1.52, a1 = pr.a1 ?? 1.52;
+      const sx = pr.sx ?? 1, sy = pr.sy ?? 1, rot = pr.rot ?? 0;
+      const cr = Math.cos(rot), sr = Math.sin(rot);
+      const count = pr.style === 'full' ? 4 : 3;
       for (let k = 0; k < count; k++) {
         const ang = a0 + (a1 - a0) * Math.random();
-        const px = pr.x + pr.facing * ((pr.cx || -12) + Math.cos(ang) * rad);
-        const py = pr.y + (pr.cy || 0) + Math.sin(ang) * rad;
-        spawnParticles(px, py, 1, Math.random() < 0.55 ? '#ffffff' : '#80deff', 18, 85, 0.24, -20, 2.8);
+        const lx = (pr.cx || -12) + Math.cos(ang) * rad * sx;
+        const ly = (pr.cy || 0) + Math.sin(ang) * rad * sy;
+        const rx = lx * cr - ly * sr;
+        const ry = lx * sr + ly * cr;
+        const px = pr.x + pr.facing * rx;
+        const py = pr.y + ry;
+        const col = Math.random() < 0.52 ? '#ffffff' : (Math.random() < 0.7 ? (pr.mid || '#98eaff') : (pr.outer || '#64beff'));
+        spawnParticles(px, py, 1, col, 22, 110, 0.26, -18, 2.9);
       }
     } else if ((pr.type === 'fireball' || pr.type === 'hellfire') && Math.random() < 0.95) {
       const col = pr.type === 'hellfire' ? (Math.random() < 0.5 ? '#ff5ed0' : '#ffae38') : (Math.random() < 0.5 ? '#ff9824' : '#ffe868');
@@ -1982,22 +2017,27 @@ function updateProjectiles(dt) {
     };
     const hitsUltraArc = (tx, ty, halfW, halfH) => {
       const prog = Math.min(1, Math.max(0, 1 - pr.life / Math.max(0.01, pr.maxLife || 0.80)));
-      const rad = (pr.radius || 124) * (1.0 + prog * 0.14);
+      const launchScale = 0.44 + 0.56 * Math.min(1, prog * 5.0);
+      const rad = (pr.radius || 124) * launchScale * (1.0 + prog * 0.14);
       const thick = pr.thick || 48;
-      const arcCx = pr.x + pr.facing * (pr.cx || -12);
-      const arcCy = pr.y + (pr.cy || 0);
-      const dx = (tx - arcCx) * pr.facing;
-      const dy = ty - arcCy;
-      const dist = Math.hypot(dx, dy);
-      const targetR = Math.max(halfW, halfH);
-      const innerR = Math.max(12, rad - Math.max(46, thick * 1.1) - targetR);
+      const sx = pr.sx ?? 1;
+      const sy = pr.sy ?? 1;
+      const rot = pr.rot ?? 0;
+      const dxWorld = (tx - pr.x) * pr.facing;
+      const dyWorld = ty - pr.y;
+      const cr = Math.cos(-rot), sr = Math.sin(-rot);
+      const lx = dxWorld * cr - dyWorld * sr - (pr.cx || -12);
+      const ly = dxWorld * sr + dyWorld * cr - (pr.cy || 0);
+      const edist = Math.hypot(lx / sx, ly / sy);
+      const targetR = Math.max(halfW / sx, halfH / sy);
+      const innerR = Math.max(10, rad - Math.max(42, thick * 1.1) - targetR);
       const outerR = rad + thick * 0.72 + targetR;
-      if (dist < innerR || dist > outerR || dx < -halfW - 14) return false;
-      const a0 = pr.a0 ?? -1.06, a1 = pr.a1 ?? 1.06;
+      if (edist < innerR || edist > outerR || lx < -halfW - 18) return false;
+      const a0 = pr.a0 ?? -1.52, a1 = pr.a1 ?? 1.52;
       const minA = Math.min(a0, a1), maxA = Math.max(a0, a1);
-      const minY = Math.sin(minA) * rad - halfH - thick * 0.45;
-      const maxY = Math.sin(maxA) * rad + halfH + thick * 0.45;
-      return dy >= minY && dy <= maxY;
+      const minY = Math.sin(minA) * rad * sy - halfH - thick * 0.45;
+      const maxY = Math.sin(maxA) * rad * sy + halfH + thick * 0.45;
+      return ly >= minY && ly <= maxY;
     };
     if (pr.fromPlayer) {
       const isWave = pr.type === 'ultra_blade';
@@ -2748,109 +2788,27 @@ function drawPlayer(p) {
     ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(p.x - p.facing * 4, p.y - 44, 34, 0, Math.PI * 2); ctx.fill();
   }
 
-  // AWAKENED ULTRA INSTINCT SILVER-BLUE HEAT AURA (towering surging cosmic flames & crackling silver arcs!)
+  // AWAKENED ULTRA INSTINCT DBZ SILVER-BLUE KI AURA & CRACKLING ELECTRICITY (back + front wrapping!)
   const cin = state.phase === 'cinematic' ? state.cinematic : null;
   const hairFlicker = cin && cin.t >= 2.15 && cin.t < 3.40 && Math.floor(cin.t * 20) % 2 === 0;
   const showAwakened = !!(p.awakened || hairFlicker);
-  if ((p.awakened || (cin && cin.t >= 1.4)) && !p.dead) {
-    const heatBoost = cin && cin.t >= 1.4 && cin.t < 4.5 ? 1.45 : 1.0;
-    const t = state.time;
-    const pulse = 0.92 + 0.08 * Math.sin(t * 7.5);
-    ctx.save();
-
-    // 1. Anchored cosmic astral aura pool beneath Vaelen's boots
-    const groundYPos = Math.min(groundY, p.y + 2);
-    const gg = ctx.createRadialGradient(p.x, groundYPos, 4, p.x, groundYPos, 74 * heatBoost * pulse);
-    gg.addColorStop(0, 'rgba(232, 250, 255, 0.45)');
-    gg.addColorStop(0.45, 'rgba(98, 202, 255, 0.28)');
-    gg.addColorStop(0.82, 'rgba(156, 108, 255, 0.14)');
-    gg.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = gg;
-    ctx.beginPath();
-    ctx.ellipse(p.x, groundYPos, 74 * heatBoost * pulse, 20 * heatBoost * pulse, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 2. Massive iridescent outer corona enveloping his entire form and reaching well overhead
-    ctx.globalCompositeOperation = 'lighter';
-    const coronaR = 108 * heatBoost * pulse;
-    const ag = ctx.createRadialGradient(p.x, p.y - 48, 8, p.x, p.y - 48, coronaR);
-    ag.addColorStop(0, 'rgba(218, 246, 255, 0.34)');
-    ag.addColorStop(0.38, 'rgba(104, 204, 255, 0.24)');
-    ag.addColorStop(0.72, 'rgba(154, 106, 255, 0.13)');
-    ag.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = ag;
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y - 50, coronaR * 0.84, coronaR * 1.16, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // 3. Surging jagged Ultra Instinct heat flame pillar & soaring outer wisps (rising ~125px high!)
-    for (let i = 0; i < 16; i++) {
-      const ph = t * 7.8 + i * 0.73;
-      const spreadX = Math.sin(ph * 1.35 + i * 1.7) * 34 * heatBoost;
-      const riseFrac = ((t * 1.65 + i * 0.19) % 1); // 0 bottom -> 1 top
-      const ox = p.x + spreadX * (1 - riseFrac * 0.35);
-      const oy = p.y - 8 - riseFrac * (112 * heatBoost);
-      const rW = (11 + Math.sin(ph * 2.2) * 4) * heatBoost * (1 - riseFrac * 0.52);
-      const rH = (32 + Math.cos(ph * 1.8) * 9) * heatBoost * (1 - riseFrac * 0.32);
-      const a = Math.sin(riseFrac * Math.PI) * 0.26;
-      if (a <= 0.01) continue;
-      ctx.fillStyle = i % 3 === 0
-        ? `rgba(242, 252, 255, ${a})`
-        : i % 3 === 1
-          ? `rgba(104, 210, 255, ${a * 0.95})`
-          : `rgba(164, 122, 255, ${a * 0.82})`;
-      ctx.beginPath();
-      ctx.ellipse(ox, oy, Math.max(2, rW), Math.max(6, rH), Math.sin(ph) * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // 4. Twin tall central surging heat silhouette plumes behind hero shoulders
-    for (let s = -1; s <= 1; s += 2) {
-      const sway = Math.sin(t * 11 + s) * 6;
-      const px0 = p.x + s * 16 * heatBoost;
-      const pg = ctx.createLinearGradient(px0, p.y - 6, px0 + sway, p.y - 122 * heatBoost);
-      pg.addColorStop(0, 'rgba(130, 218, 255, 0.30)');
-      pg.addColorStop(0.5, 'rgba(220, 248, 255, 0.22)');
-      pg.addColorStop(1, 'rgba(164, 120, 255, 0)');
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.moveTo(px0 - 18 * heatBoost, p.y - 6);
-      ctx.quadraticCurveTo(px0 - 24 * heatBoost + sway * 0.4, p.y - 68 * heatBoost, px0 + sway, p.y - (118 + Math.sin(t * 14 + s) * 10) * heatBoost);
-      ctx.quadraticCurveTo(px0 + 22 * heatBoost + sway * 0.4, p.y - 66 * heatBoost, px0 + 18 * heatBoost, p.y - 6);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 5. Flickering silver-cyan aura lightning tendrils snapping around silhouette
-    const tickArc = Math.floor(t * 18);
-    for (let k = 0; k < 2; k++) {
-      const seed = tickArc * 13 + k * 7;
-      const ang = ((seed * 1.618) % 1) * Math.PI * 2;
-      const rad0 = 26 * heatBoost;
-      let ax = p.x + Math.cos(ang) * rad0;
-      let ay = p.y - 44 + Math.sin(ang) * 34 * heatBoost;
-      ctx.strokeStyle = k === 0 ? 'rgba(235, 252, 255, 0.65)' : 'rgba(118, 218, 255, 0.55)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      for (let seg = 1; seg <= 3; seg++) {
-        const jx = Math.sin(seed * 3.1 + seg * 4.7) * 12;
-        const jy = -10 - Math.abs(Math.cos(seed * 2.3 + seg * 5.1)) * 12;
-        ax += Math.cos(ang) * 8 + jx * 0.6;
-        ay += jy;
-        ctx.lineTo(ax, ay);
-      }
-      ctx.stroke();
-    }
-    ctx.restore();
+  const showUltraAura = (p.awakened || (cin && cin.t >= 1.4)) && !p.dead;
+  const heatBoost = cin && cin.t >= 1.4 && cin.t < 4.5 ? 1.45 : 1.0;
+  const auraT = state.time;
+  if (showUltraAura) {
+    drawUltraAuraBack(ctx, p.x, p.y, auraT, {
+      groundY: Math.min(groundY, p.y + 2),
+      scale: 1.08,
+      heatBoost,
+    });
   }
 
   const blink = p.invuln > 0 && p.hurtTimer <= 0 && !p.dead && Math.floor(p.invuln * 18) % 2 === 0;
   let prog = null;
-  if (p.anim === 'atk1' || p.anim === 'atk2' || p.anim === 'atk3' || p.anim === 'uppercut') {
+  if (p.anim === 'atk1' || p.anim === 'atk2' || p.anim === 'atk3' || p.anim === 'uppercut' || p.anim === 'crouch_slash') {
     prog = Math.min(0.999, 1 - p.atkTimer / Math.max(0.01, p.atkDur));
   } else if (p.anim === 'spell') {
-    prog = Math.min(0.999, 1 - p.spellTimer / 0.36);
+    prog = Math.min(0.999, 1 - p.spellTimer / 0.44);
   } else if (p.anim === 'jump') {
     prog = Math.min(0.999, Math.max(0, (p.vy + 600) / 1200));
   }
@@ -2859,6 +2817,13 @@ function drawPlayer(p) {
     flash: p.hurtTimer > 0.24,
     awakened: showAwakened,
   }, prog);
+
+  if (showUltraAura) {
+    drawUltraAuraFront(ctx, p.x, p.y, auraT, {
+      scale: 1.08,
+      heatBoost,
+    });
+  }
 
   drawManaMotes(true);
   drawRosaryOrbs(true);
@@ -2956,53 +2921,57 @@ function drawProjectile(pr) {
   } else if (pr.type === 'ultra_blade') {
     const prog = Math.min(1, Math.max(0, 1 - pr.life / Math.max(0.01, pr.maxLife || 0.80)));
     const fade = Math.min(1, pr.life / Math.max(0.01, (pr.maxLife || 0.80) * 0.30));
-    const r = (pr.radius || 124) * (1.0 + prog * 0.14);
-    const thick = (pr.thick || 48) * (0.95 + 0.15 * Math.sin(prog * Math.PI));
+    const launchScale = 0.44 + 0.56 * Math.min(1, prog * 5.0);
+    const r = (pr.radius || 124) * launchScale * (1.0 + prog * 0.14);
+    const thick = (pr.thick || 48) * (0.72 + 0.28 * Math.min(1, prog * 4.5)) * (0.95 + 0.15 * Math.sin(prog * Math.PI));
     const cx = pr.cx ?? -12;
     const cy = pr.cy ?? 0;
-    const a0 = pr.a0 ?? -1.06;
-    const a1 = pr.a1 ?? 1.06;
+    const a0 = pr.a0 ?? -1.52;
+    const a1 = pr.a1 ?? 1.52;
+    const sx = pr.sx ?? 1;
+    const sy = pr.sy ?? 1;
+    const rot = pr.rot ?? 0;
     const span = a1 - a0;
 
     ctx.save();
     ctx.translate(pr.x, pr.y);
     ctx.scale(pr.facing || 1, 1);
-    if (pr.style === 'uppercut') ctx.rotate(-0.22);
+    if (rot) ctx.rotate(rot);
     ctx.globalCompositeOperation = 'lighter';
 
     // 1. Wide astral bloom extending across the entire flying blade crescent
     ctx.globalAlpha = fade * 0.42;
     ctx.fillStyle = pr.glow || 'rgba(130, 175, 255, 0.72)';
-    traceTaperedCrescent(ctx, cx, cy, r + 3, a0, a1, thick * 1.48, 0.46, 0);
+    traceTaperedCrescent(ctx, cx, cy, r + 3, a0, a1, thick * 1.48, 0.46, 0, sx, sy);
     ctx.fill();
 
-    // 2. Cosmic vivid outer energy crescent matching full swing arc
+    // 2. Cosmic vivid outer energy crescent matching swing plane
     ctx.globalAlpha = fade * 0.90;
     ctx.fillStyle = pr.outer || '#84c6ff';
-    traceTaperedCrescent(ctx, cx, cy, r, a0, a1, thick * 1.0, 0.42, 0.07);
+    traceTaperedCrescent(ctx, cx, cy, r, a0, a1, thick * 1.0, 0.42, 0.07, sx, sy);
     ctx.fill();
 
     // 3. Electric silver-cyan mid plasma crescent pulled forward to cutting edge
     ctx.globalAlpha = fade * 0.96;
     ctx.fillStyle = pr.mid || '#d8f4ff';
-    traceTaperedCrescent(ctx, cx + 2, cy, r + thick * 0.08, a0 + span * 0.06, a1 - span * 0.02, thick * 0.62, 0.45, 0.04);
+    traceTaperedCrescent(ctx, cx + 2, cy, r + thick * 0.08, a0 + span * 0.06, a1 - span * 0.02, thick * 0.62, 0.45, 0.04, sx, sy);
     ctx.fill();
 
     // 4. Blinding pure white razor leading edge
     ctx.globalAlpha = Math.min(1, fade * 1.12);
     ctx.fillStyle = pr.core || '#ffffff';
-    traceTaperedCrescent(ctx, cx + 4, cy, r + thick * 0.16, a0 + span * 0.12, a1 - span * 0.04, thick * 0.30, 0.50, 0);
+    traceTaperedCrescent(ctx, cx + 4, cy, r + thick * 0.16, a0 + span * 0.12, a1 - span * 0.04, thick * 0.30, 0.50, 0, sx, sy);
     ctx.fill();
 
     // 5. Twin satellite speed ribbons along the wide crescent wake
     ctx.globalAlpha = fade * 0.70;
     ctx.fillStyle = pr.mid || '#d8f4ff';
-    traceTaperedCrescent(ctx, cx - 4, cy, r * 1.11, a0 + span * 0.08, a1 - span * 0.05, Math.max(6, thick * 0.20), 0.50, 0.04);
+    traceTaperedCrescent(ctx, cx - 4, cy, r * 1.11, a0 + span * 0.08, a1 - span * 0.05, Math.max(5, thick * 0.20), 0.50, 0.04, sx, sy);
     ctx.fill();
 
     ctx.globalAlpha = fade * 0.66;
     ctx.fillStyle = pr.core || '#ffffff';
-    traceTaperedCrescent(ctx, cx + 2, cy, r * 0.84, a0 + span * 0.04, a1 - span * 0.08, Math.max(5, thick * 0.16), 0.50, 0);
+    traceTaperedCrescent(ctx, cx + 2, cy, r * 0.84, a0 + span * 0.04, a1 - span * 0.08, Math.max(4, thick * 0.16), 0.50, 0, sx, sy);
     ctx.fill();
 
     ctx.restore();
@@ -3022,24 +2991,22 @@ function drawProjectile(pr) {
   }
 }
 
-// Helper to draw a sleek Mega Man Zero-style tapered plasma crescent ribbon (smooth razor tips, heavy leading edge, swept tail)
-function traceTaperedCrescent(ctx, cx, cy, radius, startAng, endAng, maxWidth, outerFrac = 0.44, wave = 0) {
+// Helper to draw a sleek tapered plasma crescent ribbon (supports circular vertical strikes AND foreshortened horizontal waves!)
+function traceTaperedCrescent(ctx, cx, cy, radius, startAng, endAng, maxWidth, outerFrac = 0.44, wave = 0, sx = 1, sy = 1) {
   const N = 32;
   const outerPts = [];
   const innerPts = [];
   const span = endAng - startAng;
   for (let i = 0; i <= N; i++) {
-    const u = i / N; // 0 = swept tail tip, 1 = blazing spearpoint
+    const u = i / N;
     const a = startAng + span * u;
-    // Skewed saber-smear envelope: thin sweeping tail, swelling thick near front half, sharp forward tip
     const w = maxWidth * Math.sin(Math.pow(u, 0.56) * Math.PI) * (0.38 + 0.62 * Math.pow(u, 0.42));
-    // Gentle organic plasma taper rather than uniform sawtooth zigzags
     const ripple = (wave > 0 && u > 0.1 && u < 0.85) ? Math.sin(u * Math.PI * 5.0) * wave * w : 0;
     const ro = radius + w * outerFrac;
     const ri = radius - w * (1 - outerFrac) + ripple;
     const ca = Math.cos(a), sa = Math.sin(a);
-    outerPts.push([cx + ca * ro, cy + sa * ro]);
-    innerPts.push([cx + ca * ri, cy + sa * ri]);
+    outerPts.push([cx + ca * ro * sx, cy + sa * ro * sy]);
+    innerPts.push([cx + ca * ri * sx, cy + sa * ri * sy]);
   }
   ctx.beginPath();
   ctx.moveTo(outerPts[0][0], outerPts[0][1]);
@@ -3049,61 +3016,56 @@ function traceTaperedCrescent(ctx, cx, cy, radius, startAng, endAng, maxWidth, o
 }
 
 function drawSlashesAndSparks() {
-  // Dynamic Mega Man Zero-style sweeping crescent plasma slash arcs!
+  // Dynamic sweeping crescent plasma slash arcs matching swing plane (horizontal waves for atk1/atk2, vertical for atk3!)
   for (const sl of state.slashes) {
-    const prog = Math.min(1, Math.max(0, 1 - sl.life / sl.maxLife)); // 0 -> 1
+    const prog = Math.min(1, Math.max(0, 1 - sl.life / sl.maxLife));
     const fade = Math.pow(1 - prog, 0.88);
     const easeHead = 1 - Math.pow(1 - Math.min(1, prog * 1.5), 3);
     const easeTail = Math.pow(Math.max(0, (prog - 0.12) / 0.88), 1.4);
 
-    let cx = -12, cy = 0, a0 = -0.98, a1 = 1.02, baseThick = 30;
-    if (sl.style === 'full') {
-      cx = -8; cy = 0; a0 = -1.82; a1 = 1.65; baseThick = 42;
-    } else if (sl.style === 'up') {
-      cx = -10; cy = 12; a0 = 0.78; a1 = -1.60; baseThick = 34;
-    } else if (sl.style === 'low') {
-      cx = -14; cy = 4; a0 = 0.62; a1 = -0.72; baseThick = 24;
-    }
+    const spec = getSlashArcSpec(sl.style);
+    const { cx, cy, a0, a1, baseThick, sx, sy, rot } = spec;
 
     const headAng = a0 + (a1 - a0) * easeHead;
     const tailAng = a0 + (a1 - a0) * easeTail;
     const arcSpan = headAng - tailAng;
     const thick = baseThick * (sl.widthMult || 1) * (0.50 + 0.60 * Math.sin(Math.min(1, prog * 1.2) * Math.PI * 0.88));
-    const r = sl.radius * (0.94 + prog * 0.08);
+    const r = sl.radius * (0.72 + prog * 0.30);
 
     ctx.save();
     ctx.translate(sl.x, sl.y);
     ctx.scale(sl.facing, 1);
+    if (rot) ctx.rotate(rot);
     ctx.globalCompositeOperation = 'lighter';
 
     // 1. Wide soft outer bloom glow crescent
     ctx.globalAlpha = fade * 0.40;
     ctx.fillStyle = sl.glow || sl.color;
-    traceTaperedCrescent(ctx, cx, cy, r + 2, tailAng, headAng, thick * 1.55, 0.46, 0);
+    traceTaperedCrescent(ctx, cx, cy, r + 2, tailAng, headAng, thick * 1.55, 0.46, 0, sx, sy);
     ctx.fill();
 
-    // 2. Sweeping vivid outer plasma crescent body (sleek curved saber wake)
+    // 2. Sweeping vivid outer plasma crescent body
     ctx.globalAlpha = fade * 0.90;
     ctx.fillStyle = sl.outer || sl.color;
-    traceTaperedCrescent(ctx, cx, cy, r, tailAng, headAng, thick * 1.02, 0.42, 0.08);
+    traceTaperedCrescent(ctx, cx, cy, r, tailAng, headAng, thick * 1.02, 0.42, 0.08, sx, sy);
     ctx.fill();
 
     // 3. Hot saturated mid-ribbon pulled forward toward the razor edge
     ctx.globalAlpha = fade * 0.96;
     ctx.fillStyle = sl.mid || sl.color;
-    traceTaperedCrescent(ctx, cx, cy, r + thick * 0.09, tailAng + arcSpan * 0.14, headAng, thick * 0.64, 0.44, 0.04);
+    traceTaperedCrescent(ctx, cx, cy, r + thick * 0.09, tailAng + arcSpan * 0.14, headAng, thick * 0.64, 0.44, 0.04, sx, sy);
     ctx.fill();
 
     // 4. Blazing pure white core crescent riding the cutting edge
     ctx.globalAlpha = Math.min(1, fade * 1.15);
     ctx.fillStyle = sl.core || '#ffffff';
-    traceTaperedCrescent(ctx, cx, cy, r + thick * 0.18, tailAng + arcSpan * 0.24, headAng, thick * 0.30, 0.48, 0);
+    traceTaperedCrescent(ctx, cx, cy, r + thick * 0.18, tailAng + arcSpan * 0.24, headAng, thick * 0.30, 0.48, 0, sx, sy);
     ctx.fill();
 
     // 5. Sleek wispy motion-speed streaks trailing inside/outside the saber arc
     ctx.globalAlpha = fade * 0.72;
     ctx.fillStyle = sl.mid || sl.color;
-    traceTaperedCrescent(ctx, cx - 3, cy, r - thick * 0.44, tailAng + arcSpan * 0.02, tailAng + arcSpan * 0.72, Math.max(4, thick * 0.14), 0.5, 0);
+    traceTaperedCrescent(ctx, cx - 3, cy, r - thick * 0.44, tailAng + arcSpan * 0.02, tailAng + arcSpan * 0.72, Math.max(4, thick * 0.14), 0.5, 0, sx, sy);
     ctx.fill();
 
     // 6. Twin / Triple satellite echo energy ribbons for upgraded melee tiers!
@@ -3111,13 +3073,13 @@ function drawSlashesAndSparks() {
     if (ribs >= 2) {
       ctx.globalAlpha = fade * 0.74;
       ctx.fillStyle = sl.mid || sl.color;
-      traceTaperedCrescent(ctx, cx - 2, cy, r * 1.14, tailAng + arcSpan * 0.08, headAng, thick * 0.24, 0.5, 0.05);
+      traceTaperedCrescent(ctx, cx - 2, cy, r * 1.14, tailAng + arcSpan * 0.08, headAng, thick * 0.24, 0.5, 0.05, sx, sy);
       ctx.fill();
     }
     if (ribs >= 3) {
       ctx.globalAlpha = fade * 0.80;
       ctx.fillStyle = sl.core || '#ffffff';
-      traceTaperedCrescent(ctx, cx + 3, cy, r * 0.80, tailAng, tailAng + arcSpan * 0.84, thick * 0.22, 0.5, 0);
+      traceTaperedCrescent(ctx, cx + 3, cy, r * 0.80, tailAng, tailAng + arcSpan * 0.84, thick * 0.22, 0.5, 0, sx, sy);
       ctx.fill();
     }
 
@@ -3573,6 +3535,13 @@ function loop(now) {
 // Preload Web Speech voices cleanly
 if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   window.speechSynthesis.getVoices();
+}
+
+// Show Assets inspector button only when ?admin=true is applied on the URL
+if (typeof window !== 'undefined') {
+  const isAdmin = new URLSearchParams(window.location.search).get('admin') === 'true';
+  const assetsBtn = document.getElementById('btn-assets');
+  if (assetsBtn) assetsBtn.style.display = isAdmin ? '' : 'none';
 }
 
 loadAllAssets().then(() => {
