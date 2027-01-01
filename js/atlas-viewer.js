@@ -55,9 +55,9 @@ const BG_ASSETS = [
 
 const STATIC_ASSETS = [
   { title: 'Hero Source PNG', file: './assets/hero_source.png', desc: 'Original chibi dark swordsman reference used to build all 16 animations', contain: true },
-  { title: 'Base Atlas Sheet', file: './assets/atlas.webp?v=guts5', desc: 'New hero core animations, legacy enemies, Malakor, core effects', contain: true },
-  { title: 'Extended Atlas Sheet', file: './assets/atlas_ext.webp?v=guts5', desc: 'New combat & special frames, extended enemies, Vexis, Kronos, relics', contain: true },
-  { title: 'Hero Ultra Atlas Sheet', file: './assets/atlas_hero_ui.webp?v=guts5', desc: 'Silver-white hair Ultra versions of every new hero frame & portrait', contain: true },
+  { title: 'Base Atlas Sheet', file: './assets/atlas.webp?v=guts19', desc: 'New hero core animations, legacy enemies, Malakor, core effects', contain: true },
+  { title: 'Extended Atlas Sheet', file: './assets/atlas_ext.webp?v=guts19', desc: 'New combat & special frames, extended enemies, Vexis, Kronos, relics', contain: true },
+  { title: 'Hero Ultra Atlas Sheet', file: './assets/atlas_hero_ui.webp?v=guts19', desc: 'Silver-white hair Ultra versions of every new hero frame & portrait', contain: true },
   { title: 'Enemies Reference Sheet', file: './assets/enemies_sheet.jpg', desc: 'Original enemy art sheet', contain: true },
   { title: 'Boss Reference Sheet', file: './assets/boss_sheet.jpg', desc: 'Original boss art sheet', contain: true },
   { title: 'Social Share Card', file: './assets/og-share.jpg', desc: 'OpenGraph / Twitter card image (1200x630)', contain: false },

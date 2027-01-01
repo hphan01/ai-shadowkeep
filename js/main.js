@@ -476,30 +476,57 @@ function hurtPlayer(dmg, fromX, attacker = null) {
 
   // Spectral Guard / Perfect Parry check!
   if (p.guarding) {
-    if (p.guardTimer <= 0.22) {
-      // PERFECT PARRY!
-      p.mp = Math.min(p.maxMp, p.mp + 20);
-      p.invuln = 0.45;
-      p.guardTimer = 0.35;
-      p.animT = 8 / 30; // Snap straight to hero_parry:4 impact cleave and follow through 4->5->6->7
-      state.hitstop = 0.08;
-      state.shake = 8;
-      AudioSys.parry(true);
-      spawnSpark(p.x + p.facing * 24, p.y - 40, '#ffe394', 52);
-      spawnParticles(p.x + p.facing * 24, p.y - 40, 18, '#ffd478', 70, 260, 0.45, 80, 3);
-      spawnText(p.x, p.y - 88, 'PARRY! +20 MP', '#ffe596', 1.25);
+    const isFromFront = (fromX === undefined || fromX === null)
+      ? true
+      : (p.facing > 0 ? fromX >= p.x - 20 : fromX <= p.x + 20);
+    if (isFromFront) {
+      if (p.guardTimer <= 0.22) {
+        // PERFECT PARRY (pressed the moment attack hits)!
+        p.mp = Math.min(p.maxMp, p.mp + 20);
+        p.invuln = 0.45;
+        p.guardTimer = 0.35;
+        p.animT = 6 / 30; // Snap straight to hero_parry:3 full shield block impact frame
+        state.hitstop = 0.08;
+        state.shake = 8;
+        AudioSys.parry(true);
+        spawnSpark(p.x + p.facing * 24, p.y - 40, '#ffe394', 52);
+        spawnParticles(p.x + p.facing * 24, p.y - 40, 18, '#ffd478', 70, 260, 0.45, 80, 3);
+        spawnText(p.x, p.y - 88, 'PARRY! +20 MP', '#ffe596', 1.25);
+        if (attacker && attacker.alive) {
+          attacker.hurtT = 0.65;
+          attacker.vx = (attacker.x < p.x ? -1 : 1) * 180;
+          attacker.flash = 0.22;
+        }
+        return;
+      }
+      // TRUE HELD BLOCK: blocks frontal attack completely (zero HP damage while MP available),
+      // stays grounded in guard stance without hurt stun or launch!
+      const blockCost = 3;
+      const chip = p.mp >= blockCost ? 0 : Math.max(1, Math.round(dmg * 0.15));
+      p.mp = Math.max(0, p.mp - blockCost);
+      if (chip > 0) {
+        p.hp = Math.max(0, p.hp - chip);
+        spawnText(p.x, p.y - 82, `-${chip} CHIP`, '#9ad8ff', 0.95);
+      } else {
+        spawnText(p.x, p.y - 82, 'BLOCKED', '#8ee6ff', 1.0);
+      }
+      p.invuln = 0.26;
+      p.animT = 6 / 30; // Brace on full guard shield frame
+      p.vx = (p.x < fromX ? -1 : 1) * 110;
+      state.hitstop = 0.04;
+      state.shake = 4;
+      AudioSys.parry(false);
+      spawnSpark(p.x + p.facing * 22, p.y - 42, '#7ce0ff', 34);
+      spawnParticles(p.x + p.facing * 22, p.y - 42, 10, '#7ce0ff', 50, 170, 0.3, 60, 2.5);
       if (attacker && attacker.alive) {
-        attacker.hurtT = 0.65;
-        attacker.vx = (attacker.x < p.x ? -1 : 1) * 180;
-        attacker.flash = 0.22;
+        attacker.vx = (attacker.x < p.x ? -1 : 1) * 85;
+      }
+      if (p.hp <= 0) {
+        p.guarding = false;
+        p.dead = true; p.dieT = 0; p.anim = 'die'; p.animT = 0; state.shake = 14;
       }
       return;
     }
-    // Standard block: 70% mitigation
-    dmg = Math.round(dmg * 0.3);
-    p.mp = Math.max(0, p.mp - 4);
-    AudioSys.parry(false);
-    spawnSpark(p.x + p.facing * 20, p.y - 40, '#c8a8ff', 28);
   }
 
   const actual = Math.max(4, Math.round(dmg - p.def * 0.62));
@@ -803,8 +830,13 @@ function updatePlayer(dt) {
   }
 
   // Spectral Guard / Perfect Parry (R)
-  if (keys.guard && p.atkTimer <= 0 && p.spellTimer <= 0 && p.grounded) {
-    if (!p.guarding) { p.guarding = true; p.guardTimer = 0; p.animT = 0; }
+  if (keys.guard && p.atkTimer <= 0.08 && p.spellTimer <= 0 && p.grounded) {
+    if (!p.guarding) {
+      p.guarding = true;
+      p.guardTimer = 0;
+      p.animT = 0;
+      p.atkTimer = 0; // Allow snappy guard cancel during final attack recovery for responsive parrying
+    }
     p.guardTimer += dt;
     p.vx *= 0.72;
     p.anim = 'guard'; p.animT += dt;
@@ -2853,18 +2885,6 @@ function drawPlayer(p) {
     ctx.beginPath(); ctx.arc(o.x, o.y, 7, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = '#ffd2de';
     ctx.beginPath(); ctx.arc(o.x, o.y, 3, 0, Math.PI * 2); ctx.fill();
-  }
-
-  // Spectral Guard shimmer arc framing the two-handed raised greatsword parry stance
-  if (p.guarding) {
-    ctx.save();
-    ctx.strokeStyle = p.guardTimer <= 0.22 ? '#ffe588' : '#b894ff';
-    ctx.lineWidth = p.guardTimer <= 0.22 ? 3.5 : 2;
-    ctx.globalAlpha = p.guardTimer <= 0.22 ? 0.72 : 0.48;
-    ctx.beginPath();
-    ctx.arc(p.x + p.facing * 20, p.y - 44, 34, p.facing > 0 ? -1.05 : Math.PI - 1.05, p.facing > 0 ? 1.05 : Math.PI + 1.05);
-    ctx.stroke();
-    ctx.restore();
   }
 }
 

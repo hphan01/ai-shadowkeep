@@ -521,32 +521,62 @@ function segmentParts(master) {
     return true;
   });
 
+  // Clean torso variant without the baked-in foreground iron arm (viewer-left, x<28)
+  // used when raising the foreground right arm to hold the Buster Sword across the body.
+  const torsoNoRightArm = cropPart(master, 28, 38, 48, 60, (x, y) => {
+    if (y < 42 && x > 44) return false;
+    if (x >= 46 && y >= 43 && y <= 52) return false;
+    return true;
+  });
+
   const cloakLeft = cropPart(master, 0, 39, 25, 74, (x, y) => {
     if (x >= 22 && y >= 44 && y <= 62) return false;
     if (x >= 18 && y >= 62) return false;
     return true;
   });
 
-  const cloakRight = cropPart(master, 46, 48, 69, 69, (x, y) => {
+  // Clean cape without the baked-in hanging iron arm/fist (x>=15) or stray collar sliver (y<=47, x>=12)
+  const cloakLeftClean = cropPart(master, 0, 39, 15, 74, (x, y) => {
+    if (y <= 47 && x >= 12) return false;
+    if (x >= 15) return false;
+    return true;
+  });
+
+  const cloakRight = cropPart(master, 46, 48, 65, 69, (x, y) => {
     if (x <= 50 && y >= 55 && y <= 68) return false;
+    if (x >= 65) return false;
+    return true;
+  });
+
+  const cloakRightClean = cropPart(master, 46, 51, 63, 68, (x, y) => {
+    if (x <= 50 && y >= 55 && y <= 68) return false;
+    if (x >= 63) return false;
     return true;
   });
 
   const armIron = cropPart(master, 17, 42, 28, 60);
   const legL = cropPart(master, 16, 58, 34, 81);
+  // Clean left-side leg without the baked-in bottom half of the hanging iron fist (x<=22, y<=67)
+  const legLClean = cropPart(master, 16, 58, 34, 81, (x, y) => {
+    if (x <= 22 && y <= 67) return false;
+    return true;
+  });
   const legR = cropPart(master, 36, 58, 55, 80);
 
   addOutline(torso, 14, 12, 20);
+  addOutline(torsoNoRightArm, 14, 12, 20);
+  addOutline(cloakLeftClean, 14, 12, 20);
   addOutline(armIron, 14, 12, 20);
   addOutline(legL, 14, 12, 20);
+  addOutline(legLClean, 14, 12, 20);
   addOutline(legR, 14, 12, 20);
 
   return {
     head, headHurt, headDead, headAngry,
-    torso, cloakLeft, cloakRight,
+    torso, torsoNoRightArm, cloakLeft, cloakLeftClean, cloakRight, cloakRightClean,
     armIron, armBandagedRest, armBandagedFree,
     swordTipRest, swordCollarRest,
-    legL, legR,
+    legL, legLClean, legR,
   };
 }
 
@@ -663,55 +693,130 @@ function drawDragonslayer(dst, handX, handY, angleRad, opts = {}) {
   }
 }
 
-// Draw a solid pixel-art arm sleeve bridging shoulder (x0,y0) -> grip (x1,y1), plus a gripping gloved fist RIGHT OVER the hilt!
-function drawArmToGrip(dst, x0, y0, x1, y1, swAng, isBandaged = true) {
+function drawArmSegment(dst, x0, y0, x1, y1, hw, isBandaged, isForearm = false) {
   const dx = x1 - x0, dy = y1 - y0;
-  const dist = Math.max(1, Math.hypot(dx, dy));
-  const ux = dx / dist, uy = dy / dist;
+  const len = Math.max(1, Math.hypot(dx, dy));
+  const ux = dx / len, uy = dy / len;
   const px = -uy, py = ux;
-
-  // Arm sleeve segment (bandaged right arm OR dark iron prosthetic left arm)
-  for (let t = -1; t <= dist + 1; t += 0.7) {
-    const hw = isBandaged ? 3.2 : 3.0;
-    for (let v = -hw; v <= hw; v += 0.7) {
+  for (let t = -0.5; t <= len + 0.5; t += 0.65) {
+    // Taper gently toward wrist for forearm, rounded slight bulge on pauldron/upper arm
+    const wMod = isForearm ? (1.0 - Math.max(0, t / len) * 0.14) : (t < 3.5 ? 1.08 : 1.0);
+    const curHw = hw * wMod;
+    for (let v = -curHw; v <= curHw; v += 0.65) {
       const cx = Math.round(x0 + ux * t + px * v);
       const cy = Math.round(y0 + uy * t + py * v);
-      const isEdge = Math.abs(v) > hw - 0.9 || t < 0;
+      const isEdge = Math.abs(v) > curHw - 0.85 || (t < 0 && !isForearm);
       if (isEdge) {
-        setPx(dst, cx, cy, 16, 14, 22, 255);
+        setPx(dst, cx, cy, 14, 12, 20, 255);
       } else if (isBandaged) {
-        if (t < dist * 0.35) {
-          // Upper tanned bicep / dark pauldron edge
-          setPx(dst, cx, cy, t < 3 ? 62 : 212, t < 3 ? 56 : 154, t < 3 ? 74 : 102, 255);
+        // Match idle's warm peach skin upper arm + diagonal wrapped parchment bandages!
+        const lit = v < 0.25;
+        const deep = v > curHw * 0.45;
+        if (!isForearm && t < len * 0.58) {
+          if (t < 2.2) {
+            // Dark sleeve cuff at shoulder seam
+            setPx(dst, cx, cy, lit ? 72 : 42, lit ? 64 : 36, lit ? 82 : 52, 255);
+          } else if (deep) {
+            setPx(dst, cx, cy, 138, 84, 58, 255);
+          } else {
+            setPx(dst, cx, cy, lit ? 232 : 186, lit ? 176 : 126, lit ? 120 : 80, 255);
+          }
         } else {
-          // Off-white wrapped forearm bandages!
-          const stripe = (Math.floor(t / 2.2) & 1) === 0;
-          setPx(dst, cx, cy, stripe ? 228 : 166, stripe ? 216 : 150, stripe ? 194 : 134, 255);
+          // Diagonal overlapping cloth wraps matching original idle texture
+          const wrap = Math.floor((t + v * 0.48) / 2.15) % 3;
+          if (wrap === 0) {
+            setPx(dst, cx, cy, lit ? 226 : 168, lit ? 214 : 156, lit ? 198 : 146, 255);
+          } else if (wrap === 1) {
+            setPx(dst, cx, cy, lit ? 186 : 132, lit ? 174 : 122, lit ? 162 : 118, 255);
+          } else {
+            setPx(dst, cx, cy, deep ? 82 : 108, deep ? 74 : 98, deep ? 78 : 98, 255);
+          }
         }
       } else {
-        // Dark segmented iron prosthetic arm!
-        const plate = (Math.floor(t / 2.6) & 1) === 0;
-        setPx(dst, cx, cy, plate ? 78 : 48, plate ? 74 : 44, plate ? 96 : 62, 255);
+        // Match idle's layered dark-slate-violet iron prosthetic arm + warm bronze leather elbow strap!
+        const lit = v < 0.15;
+        const deep = v > curHw * 0.45;
+        if (!isForearm && t >= len - 2.6) {
+          // Warm leather strap/trim matching idle's iron arm joint detail
+          setPx(dst, cx, cy, lit ? 168 : 102, lit ? 116 : 66, lit ? 78 : 46, 255);
+        } else if (!isForearm && t < 3.6) {
+          // Rounded layered shoulder pauldron crest
+          const lame = Math.floor(t / 1.9) & 1;
+          setPx(dst, cx, cy,
+            lit ? (lame ? 130 : 94) : (deep ? 32 : 52),
+            lit ? (lame ? 120 : 86) : (deep ? 28 : 46),
+            lit ? (lame ? 142 : 108) : (deep ? 42 : 66),
+            255);
+        } else {
+          // 3-tone overlapping slate-violet iron lames with dark plate groove seams
+          const lame = Math.floor((t + (isForearm ? 0.4 : 0)) / 2.2) % 3;
+          if (lame === 0) {
+            setPx(dst, cx, cy, lit ? 120 : 62, lit ? 112 : 56, lit ? 134 : 74, 255);
+          } else if (lame === 1) {
+            setPx(dst, cx, cy, lit ? 84 : 44, lit ? 78 : 39, lit ? 98 : 54, 255);
+          } else {
+            setPx(dst, cx, cy, deep ? 22 : 30, deep ? 19 : 26, deep ? 30 : 40, 255);
+          }
+        }
       }
     }
   }
+}
 
-  // Gloved fist fingers visibly clasping OVER the wrapped sword hilt!
+// Draw a solid pixel-art arm sleeve bridging shoulder (x0,y0) -> grip (x1,y1), plus a gripping gloved fist RIGHT OVER the hilt!
+// If dist > 9.5px, automatically articulates a natural bent elbow so arms never stretch or look unnaturally long.
+function drawArmToGrip(dst, x0, y0, x1, y1, swAng, isBandaged = true) {
+  const dx = x1 - x0, dy = y1 - y0;
+  const dist = Math.hypot(dx, dy);
+  const hw = isBandaged ? 3.1 : 3.0;
+
+  if (dist > 9.5) {
+    // Two-segment arm with natural elbow bend so arms never stretch or look unnaturally long!
+    const midX = (x0 + x1) * 0.5;
+    const midY = (y0 + y1) * 0.5;
+    const nx = -dy / dist, ny = dx / dist;
+    const bendSign = dy > 0 ? (isBandaged ? 1 : -1) : 1;
+    const bendMag = Math.min(3.5, Math.sqrt(Math.max(1, 49 - (dist * 0.5) * (dist * 0.5))));
+    const elbX = midX + nx * bendMag * bendSign;
+    const elbY = midY + ny * bendMag * bendSign + 1.0;
+
+    drawArmSegment(dst, x0, y0, elbX, elbY, hw, isBandaged, false);
+    drawArmSegment(dst, elbX, elbY, x1, y1, hw * 0.94, isBandaged, true);
+  } else {
+    drawArmSegment(dst, x0, y0, x1, y1, hw, isBandaged, true);
+  }
+
+  // Gloved fist / iron gauntlet clasping firmly over the hilt (matching original idle texture!)
+  drawGripFist(dst, x1, y1, swAng, isBandaged);
+}
+
+// Draw ONLY a clean gripping gauntlet/gloved fist over a hilt point matching idle's exact textures
+function drawGripFist(dst, x1, y1, swAng, isBandaged = false) {
   const sc = Math.cos(swAng), ss = Math.sin(swAng);
   const snx = -ss, sny = sc;
-  for (let u = -3.4; u <= 3.4; u += 0.7) {
-    for (let v = -3.2; v <= 3.2; v += 0.7) {
+  for (let u = -3.3; u <= 3.3; u += 0.65) {
+    for (let v = -3.1; v <= 3.1; v += 0.65) {
       const fx = Math.round(x1 + sc * u + snx * v);
       const fy = Math.round(y1 + ss * u + sny * v);
       const edge = Math.abs(u) > 2.4 || Math.abs(v) > 2.3;
       if (edge) {
         setPx(dst, fx, fy, 14, 12, 20, 255);
       } else if (isBandaged) {
-        // Fingerless black leather glove w/ skin knuckle highlight!
-        setPx(dst, fx, fy, v < 0 ? 196 : 56, v < 0 ? 136 : 48, v < 0 ? 88 : 66, 255);
+        // Dark fingerless leather glove w/ subtle warm cuff highlight matching idle gripping hand
+        if (u < -1.1 && v < 0.8) {
+          setPx(dst, fx, fy, 198, 186, 172, 255);
+        } else if (Math.abs(u - 0.5) < 0.45 && v > 0.2) {
+          setPx(dst, fx, fy, 30, 26, 36, 255);
+        } else {
+          setPx(dst, fx, fy, v < 0 ? 102 : 48, v < 0 ? 88 : 42, v < 0 ? 96 : 56, 255);
+        }
       } else {
-        // Iron gauntlet fist highlight!
-        setPx(dst, fx, fy, v < 0 ? 108 : 54, v < 0 ? 102 : 48, v < 0 ? 126 : 68, 255);
+        // Chunky slate-violet iron gauntlet w/ metallic knuckle crest matching idle left arm
+        if (Math.abs(u - 0.6) < 0.42 && v > 0.3) {
+          setPx(dst, fx, fy, 26, 22, 34, 255);
+        } else {
+          setPx(dst, fx, fy, v < -0.4 ? 122 : (v < 0.8 ? 72 : 38), v < -0.4 ? 114 : (v < 0.8 ? 66 : 34), v < -0.4 ? 138 : (v < 0.8 ? 84 : 48), 255);
+        }
       }
     }
   }
@@ -769,43 +874,16 @@ function drawArmoredLeg(dst, hipX, hipY, thighAng, shinAng, isRear = false) {
   }
 }
 
-// Draw articulated bent left iron arm for dynamic running/hurt motion (crisp steel edge contrast!)
+// Draw articulated bent left iron arm for dynamic running/hurt motion matching idle's layered slate-violet lames + warm bronze leather strap!
 function drawArmoredRunArm(dst, shX, shY, shAng, elAng) {
   const ux = Math.sin(shAng), uy = Math.cos(shAng);
   const elbX = shX + ux * 9.5, elbY = shY + uy * 9.5;
   const fx = Math.sin(elAng), fy = Math.cos(elAng);
   const handX = elbX + fx * 9.5, handY = elbY + fy * 9.5;
 
-  const seg = (x0, y0, x1, y1, hw, isForearm) => {
-    const dx = x1 - x0, dy = y1 - y0;
-    const len = Math.max(1, Math.hypot(dx, dy));
-    const ax = dx / len, ay = dy / len, px = -ay, py = ax;
-    for (let t = -0.5; t <= len + 0.5; t += 0.65) {
-      for (let v = -hw; v <= hw; v += 0.65) {
-        const cx = Math.round(x0 + ax * t + px * v);
-        const cy = Math.round(y0 + ay * t + py * v);
-        if (Math.abs(v) > hw - 0.85 || t < 0) setPx(dst, cx, cy, 14, 12, 20, 255);
-        else {
-          const plate = (Math.floor(t / 2.2) & 1) === 0;
-          const lit = v < 0;
-          if (!isForearm && t < 3.5) {
-            setPx(dst, cx, cy, lit ? 114 : 62, lit ? 108 : 56, lit ? 136 : 78, 255);
-          } else {
-            setPx(dst, cx, cy, lit ? (plate ? 104 : 74) : 44, lit ? (plate ? 98 : 68) : 40, lit ? (plate ? 124 : 88) : 58, 255);
-          }
-        }
-      }
-    }
-  };
-  seg(shX, shY, elbX, elbY, 3.2, false);
-  seg(elbX, elbY, handX, handY, 2.9, true);
-  for (let u = -2.4; u <= 2.4; u += 0.7) {
-    for (let v = -2.4; v <= 2.4; v += 0.7) {
-      const gx = Math.round(handX + u), gy = Math.round(handY + v);
-      if (Math.abs(u) > 1.7 || Math.abs(v) > 1.7) setPx(dst, gx, gy, 14, 12, 20, 255);
-      else setPx(dst, gx, gy, v < 0 ? 118 : 62, v < 0 ? 112 : 56, v < 0 ? 138 : 78, 255);
-    }
-  }
+  drawArmSegment(dst, shX, shY, elbX, elbY, 3.2, false, false);
+  drawArmSegment(dst, elbX, elbY, handX, handY, 2.9, false, true);
+  drawGripFist(dst, handX, handY, elAng, false);
 }
 
 // ────────────────────── VFX: SMEAR ARCS, STARBURSTS, SPARKS & MAGIC ──────────────────────
@@ -925,6 +1003,12 @@ const DEFAULT_POSE = {
   swordLen: 76, swordW: 14, swordHandle: 20,
   swordGlow: null, swordGlowA: 0, swordBlur: false,
   twoHands: true,
+  // Guard brace stance: right arm (foreground viewer-left iron arm when facing right) holds full-size Buster Sword across body!
+  guardBrace: false, rightHandGuard: false, braceU: 24,
+  // Cloud Up-Air overhead press: clean arm-free body with raised V-brace arms gripping horizontal overhead Buster Sword!
+  cloudUAir: false, cloudUAirOverhead: false, cloudBraceU: 28,
+  // Set true ONLY for idle so the exact original pixel-perfect reference stance stays untouched!
+  idleOriginal: false,
   // For 'hands' spell casting mode: exact target coords for left iron hand & right bandaged hand!
   castHandLX: 24, castHandLY: -36,
   castHandRX: 28, castHandRY: -30,
@@ -949,9 +1033,14 @@ function renderCharacterToBuf(parts, p, target) {
   const lShX = gx - 10 + txOff * 0.7;
   const lShY = gy - 35 + tyOff * 0.7;
 
-  // 1. Back cloak flaps
-  drawRotated(target, parts.cloakLeft, 23, 8, gx - 12 + p.cloakLX, gy - 36 + p.cloakLY, p.cloakLRot, p.cloakLSx, 1);
-  drawRotated(target, parts.cloakRight, 2, 4, gx + 12 + p.cloakRX, gy - 29 + p.cloakRY, p.cloakRRot, 1, 1);
+  // 1. Back cloak flaps (ALL non-idle animations use arm-free clean cape so zero baked-in ghost iron arm ever appears!)
+  if (p.idleOriginal) {
+    drawRotated(target, parts.cloakLeft, 23, 8, gx - 12 + p.cloakLX, gy - 36 + p.cloakLY, p.cloakLRot, p.cloakLSx, 1);
+    drawRotated(target, parts.cloakRight, 2, 4, gx + 12 + p.cloakRX, gy - 29 + p.cloakRY, p.cloakRRot, 1, 1);
+  } else {
+    drawRotated(target, parts.cloakLeftClean, 14, 8, gx - 9 + txOff * 0.45 + p.cloakLX, gy - 35 + tyOff * 0.45 + p.cloakLY, p.cloakLRot, p.cloakLSx, 1);
+    drawRotated(target, parts.cloakRightClean, 2, 4, gx + 12 + txOff * 0.35 + p.cloakRX, gy - 29 + tyOff * 0.35 + p.cloakRY, p.cloakRRot, 1, 1);
+  }
 
   // 2. Picture-faithful back-slung sword tip & iron collar behind head (when blade NOT drawn!)
   if (p.swordMode !== 'drawn') {
@@ -968,7 +1057,7 @@ function renderCharacterToBuf(parts, p, target) {
     });
   }
 
-  // 4. Legs (articulated dynamic legs for sprint/hurt/death collapse OR picture stance legs)
+  // 4. Legs (articulated dynamic legs for sprint/hurt/death/uair OR clean arm-free stance legs!)
   if (p.artLegs) {
     const hipY = gy - 22;
     const { lThigh, lShin, rThigh, rShin, rearRight = false } = p.artLegs;
@@ -980,13 +1069,15 @@ function renderCharacterToBuf(parts, p, target) {
       drawArmoredLeg(target, gx + 4, hipY, rThigh, rShin, false);
     }
   } else {
-    drawRotated(target, parts.legL, 12, 2, gx - 10 + p.legLX, gy - 23 + p.legLY, p.legLRot, 1, 1);
+    drawRotated(target, p.idleOriginal ? parts.legL : parts.legLClean, 12, 2, gx - 10 + p.legLX, gy - 23 + p.legLY, p.legLRot, 1, 1);
     drawRotated(target, parts.legR, 8, 2, gx + 8 + p.legRX, gy - 23 + p.legRY, p.legRRot, 1, 1);
   }
 
-  // 5. Rear Left Arm (only behind torso when NOT reaching forward during sprint!)
-  if (p.swordMode === 'rest' && !p.runArmIron) {
-    drawRotated(target, parts.armIron, 8, 4, gx - 12 + p.armIronX, gy - 36 + p.armIronY, p.armIronRot, 1, 1);
+  // 5. Rear Left Arm (exactly ONE clean arm — zero duplicate arm peeking behind hip/torso!)
+  if (p.rightHandGuard || p.cloudUAir) {
+    // Handled cleanly in foreground/overhead passes
+  } else if ((p.swordMode === 'rest' || p.guardBrace) && !p.runArmIron) {
+    drawRotated(target, parts.armIron, 8, 4, gx - 10 + txOff * 0.65 + p.armIronX, gy - 35 + tyOff * 0.65 + p.armIronY, p.armIronRot + p.torsoRot * 0.55, 1, 1);
   } else if (p.swordMode === 'hands') {
     drawArmToGrip(target, lShX, lShY, gx + p.castHandLX, gy + p.castHandLY, 0, false);
   } else if (p.swordMode === 'drawn' && p.twoHands && !p.swordFront) {
@@ -995,8 +1086,29 @@ function renderCharacterToBuf(parts, p, target) {
     drawArmToGrip(target, lShX, lShY, pomX, pomY, p.swordAngle, false);
   }
 
-  // 6. Torso armor
-  drawRotated(target, parts.torso, 14, 21, gx, gy - 23, p.torsoRot, 1, 1);
+  // 6. Torso armor (ALL non-idle animations use clean arm-free torso so zero ghost hanging arm ever appears!)
+  if (p.idleOriginal) {
+    drawRotated(target, parts.torso, 14, 21, gx, gy - 23, p.torsoRot, 1, 1);
+  } else {
+    drawRotated(target, parts.torsoNoRightArm, 7, 21, gx, gy - 23, p.torsoRot, 1, 1);
+  }
+
+  // 6b. Cloud U-Air overhead upper arms & forearms reaching cleanly past the ears up to the overhead blade
+  if (p.cloudUAirOverhead) {
+    const sc = Math.cos(p.swordAngle), ss = Math.sin(p.swordAngle);
+    const nx = -ss, ny = sc;
+    // Left iron hand grips handle (-7 along blade), right bandaged hand braces underside of blade (+6 downward normal)
+    const lhX = swX - sc * 7, lhY = swY - ss * 7;
+    const rhX = swX + sc * p.cloudBraceU + nx * 6, rhY = swY + ss * p.cloudBraceU + ny * 6;
+    const lElbX = Math.min(lShX - 10, (lShX + lhX) * 0.5 - 6);
+    const lElbY = (lShY + lhY) * 0.5 + 3;
+    const rElbX = Math.max(rShX + 11, (rShX + rhX) * 0.5 + 7);
+    const rElbY = (rShY + rhY) * 0.5 + 3;
+    drawArmSegment(target, lShX, lShY, lElbX, lElbY, 2.9, false, false);
+    drawArmSegment(target, lElbX, lElbY, lhX, lhY, 2.7, false, true);
+    drawArmSegment(target, rShX, rShY, rElbX, rElbY, 3.1, true, false);
+    drawArmSegment(target, rElbX, rElbY, rhX, rhY, 2.8, true, true);
+  }
 
   // 7. Head (Normal / Hurt / Dead / Angry!)
   const headSrc = p.expr === 'angry' ? parts.headAngry
@@ -1015,18 +1127,47 @@ function renderCharacterToBuf(parts, p, target) {
   } else if (p.swordMode === 'hands') {
     drawArmToGrip(target, rShX, rShY, gx + p.castHandRX, gy + p.castHandRY, 0, true);
   } else if (p.swordMode === 'drawn') {
-    if (p.swordFront) {
+    if (p.rightHandGuard) {
+      // Full-size Buster Sword held by his foreground RIGHT arm (viewer-left shoulder when facing right!)
+      // shielding his front chest, neck, and face cleanly with zero duplicate arms.
       drawDragonslayer(target, swX, swY, p.swordAngle, {
         len: p.swordLen, bladeW: p.swordW, handleLen: p.swordHandle,
         glowColor: p.swordGlow, glowAlpha: p.swordGlowA, motionBlur: p.swordBlur,
       });
+      drawArmToGrip(target, gx - 9 + txOff * 0.7, gy - 35 + tyOff * 0.7, swX, swY, p.swordAngle, false);
+    } else if (p.cloudUAirOverhead) {
+      // Cloud U-Air overhead horizontal press: left iron fist grips wrapped handle, right bandaged fist braces underside of flat blade!
+      const sc = Math.cos(p.swordAngle), ss = Math.sin(p.swordAngle);
+      const nx = -ss, ny = sc;
+      const lhX = swX - sc * 7, lhY = swY - ss * 7;
+      const rhX = swX + sc * p.cloudBraceU + nx * 6, rhY = swY + ss * p.cloudBraceU + ny * 6;
+      drawDragonslayer(target, swX, swY, p.swordAngle, {
+        len: p.swordLen, bladeW: p.swordW, handleLen: p.swordHandle,
+        glowColor: p.swordGlow, glowAlpha: p.swordGlowA, motionBlur: p.swordBlur,
+      });
+      drawGripFist(target, lhX, lhY, p.swordAngle, false);
+      drawGripFist(target, rhX, rhY, p.swordAngle, true);
+    } else if (p.guardBrace) {
+      drawDragonslayer(target, swX, swY, p.swordAngle, {
+        len: p.swordLen, bladeW: p.swordW, handleLen: p.swordHandle,
+        glowColor: p.swordGlow, glowAlpha: p.swordGlowA, motionBlur: p.swordBlur,
+      });
+      drawArmToGrip(target, rShX, rShY, swX, swY, p.swordAngle, true);
+    } else {
+      if (p.swordFront) {
+        drawDragonslayer(target, swX, swY, p.swordAngle, {
+          len: p.swordLen, bladeW: p.swordW, handleLen: p.swordHandle,
+          glowColor: p.swordGlow, glowAlpha: p.swordGlowA, motionBlur: p.swordBlur,
+        });
+      }
+      if (p.twoHands && p.swordFront) {
+        const hSp = p.handSpacing !== undefined ? p.handSpacing : 5;
+        const pomX = swX - Math.cos(p.swordAngle) * hSp;
+        const pomY = swY - Math.sin(p.swordAngle) * hSp;
+        drawArmToGrip(target, lShX, lShY, pomX, pomY, p.swordAngle, false);
+      }
+      drawArmToGrip(target, rShX, rShY, swX, swY, p.swordAngle, true);
     }
-    if (p.twoHands && p.swordFront) {
-      const pomX = swX - Math.cos(p.swordAngle) * 9;
-      const pomY = swY - Math.sin(p.swordAngle) * 9;
-      drawArmToGrip(target, lShX, lShY, pomX, pomY, p.swordAngle, false);
-    }
-    drawArmToGrip(target, rShX, rShY, swX, swY, p.swordAngle, true);
   }
 }
 
@@ -1070,6 +1211,7 @@ function buildAllHeroAnims(parts) {
     const breath = Math.sin(ph);
     return renderPose(parts, {
       swordMode: 'rest',
+      idleOriginal: true,
       bodyY: Math.round(breath * 0.8),
       headY: Math.round(Math.sin(ph - 0.5) * 0.8),
       expr: 'normal',
@@ -1168,75 +1310,77 @@ function buildAllHeroAnims(parts) {
     }
   }));
 
-  // 6. PARRY / GUARD (3 frames): Clean 3-frame guard & deflection brace (hero_parry:1..5 removed!)
+  // 6. PARRY / GUARD (4 frames): Right arm (foreground viewer-left shoulder when facing right!)
+  // holds the FULL-SIZE 68px Buster Sword with HILT ON TOP and BLADE ON BOTTOM shielding his body from neck to feet (hero_parry:3 held)!
   anims.hero_parry = [
-    { bX: -4, tR: -0.08, swX: 14, swY: -28, swA: 0.32,  glow: null, gA: 0 },
-    { bX: 0,  tR: 0.04,  swX: 17, swY: -33, swA: -1.02, glow: [255, 224, 118], gA: 0.35 },
-    { bX: -1, tR: 0.02,  swX: 16, swY: -34, swA: -1.16, glow: null, gA: 0 },
+    { bX: 0, bY: 0, tR: 0.02, lL: -0.14, lR: 0.16, swX: 6, swY: -35, swA: 0.30, len: 68, glow: null,            gA: 0 },
+    { bX: 0, bY: 0, tR: 0.03, lL: -0.18, lR: 0.20, swX: 6, swY: -38, swA: 0.42, len: 68, glow: null,            gA: 0 },
+    { bX: 1, bY: 0, tR: 0.04, lL: -0.20, lR: 0.24, swX: 6, swY: -40, swA: 0.50, len: 68, glow: [130, 224, 255], gA: 0.18 },
+    { bX: 1, bY: 0, tR: 0.05, lL: -0.22, lR: 0.26, swX: 6, swY: -41, swA: 0.56, len: 68, glow: [135, 228, 255], gA: 0.30 },
   ].map(f => renderPose(parts, {
-    swordMode: 'drawn', twoHands: true, expr: 'normal',
-    bodyX: f.bX, torsoRot: f.tR,
-    legLRot: -0.18, legRRot: 0.22,
-    cloakLRot: 0.18, cloakLSx: 1.12,
+    swordMode: 'drawn', rightHandGuard: true, twoHands: false, expr: 'normal',
+    bodyX: f.bX, bodyY: f.bY, torsoRot: f.tR,
+    legLRot: f.lL, legRRot: f.lR,
+    cloakLRot: 0.24 + Math.max(0, f.tR) * 0.6, cloakLSx: 1.12,
+    cloakRRot: 0.20,
     swordFront: true, swordX: f.swX, swordY: f.swY, swordAngle: f.swA,
-    swordLen: 68, swordW: 14, swordHandle: 20,
-    swordGlow: f.glow, swordGlowA: f.gA,
+    swordLen: f.len, swordW: 16, swordHandle: 11,
+    swordGlow: f.glow, swordGlowA: f.gA, swordBlur: false,
   }));
 
-  // 7. ATK1 (8 frames): FORWARD HORIZONTAL ATTACK IN FRONT!
-  // Coils high-front -> lunges forward and whips Dragonslayer horizontally across the front (+x) with wide sleek cyan horizontal wave!
+  // 7. ATK1 (8 frames): EXACT Cloud B-Air (SSBU) swing arc mirrored to strike forward (+x)!
+  // Coils back over rear shoulder -> sweeps low-to-upward across front (+x) -> peaks horizontally -> follows through high-front!
   anims.atk1 = [
-    { bX: 1,  bY: 1,  tR: -0.06, lL: -0.22, lR: 0.28,  swX: 11, swY: -45, swA: -1.35, front: true },
-    { bX: 8,  bY: 0,  tR: 0.14,  lL: -0.34, lR: 0.42,  swX: 18, swY: -38, swA: -0.62, front: true,  smear: [-1.85, -0.38] },
-    { bX: 16, bY: 1,  tR: 0.32,  lL: -0.48, lR: 0.54,  swX: 25, swY: -32, swA: -0.04, front: true,  smear: [-1.72, 0.06], burst: true },
-    { bX: 17, bY: 1,  tR: 0.36,  lL: -0.52, lR: 0.56,  swX: 26, swY: -29, swA: 0.18,  front: true,  smear: [-1.35, 0.18], aM: 0.72 },
-    { bX: 15, bY: 1,  tR: 0.32,  lL: -0.46, lR: 0.48,  swX: 23, swY: -26, swA: 0.42,  front: true },
-    { bX: 11, bY: 1,  tR: 0.24,  lL: -0.34, lR: 0.36,  swX: 19, swY: -25, swA: 0.52,  front: true },
-    { bX: 7,  bY: 0,  tR: 0.16,  lL: -0.24, lR: 0.28,  swX: 16, swY: -26, swA: 0.44,  front: true },
-    { bX: 4,  bY: 0,  tR: 0.08,  lL: -0.16, lR: 0.20,  swX: 14, swY: -28, swA: 0.34,  front: true },
-  ].map((f, i) => renderPose(parts, {
+    { bX: -4, bY: 1, tR: -0.18, lL: -0.18, lR: 0.24, swX: -4,  swY: -41, swA: -2.25, len: 70, front: false, smear: null },
+    { bX: -2, bY: 2, tR: -0.10, lL: -0.26, lR: 0.30, swX: -6,  swY: -33, swA: 2.62,  len: 66, front: false, smear: [2.85, 2.05],  aM: 0.45 },
+    { bX: 6,  bY: 1, tR: 0.14,  lL: -0.34, lR: 0.40, swX: 15,  swY: -32, swA: 0.54,  len: 68, front: true,  smear: [1.95, 0.54],  aM: 0.85 },
+    { bX: 15, bY: 1, tR: 0.30,  lL: -0.46, lR: 0.52, swX: 23,  swY: -31, swA: 0.20,  len: 78, front: true,  smear: [1.35, 0.20],  aM: 0.95 },
+    { bX: 18, bY: 0, tR: 0.36,  lL: -0.52, lR: 0.56, swX: 26,  swY: -33, swA: -0.06, len: 82, front: true,  smear: [0.85, -0.06], aM: 1.0, burst: true },
+    { bX: 15, bY: 0, tR: 0.28,  lL: -0.44, lR: 0.48, swX: 22,  swY: -37, swA: -0.34, len: 76, front: true,  smear: null },
+    { bX: 9,  bY: 0, tR: 0.16,  lL: -0.28, lR: 0.32, swX: 16,  swY: -39, swA: -0.44, len: 72, front: true,  smear: null },
+    { bX: 4,  bY: 0, tR: 0.08,  lL: -0.16, lR: 0.20, swX: 13,  swY: -36, swA: -0.22, len: 68, front: true,  smear: null },
+  ].map(f => renderPose(parts, {
     swordMode: 'drawn', twoHands: true, expr: 'angry',
     bodyX: f.bX, bodyY: f.bY, torsoRot: f.tR,
     legLRot: f.lL, legRRot: f.lR,
-    cloakLRot: 0.24 + Math.max(0, f.tR) * 0.65, cloakLSx: 1.18,
-    cloakRRot: 0.28,
+    cloakLRot: 0.28 + Math.max(0, f.tR) * 0.7, cloakLSx: 1.20,
+    cloakRRot: 0.30,
     swordFront: f.front, swordX: f.swX, swordY: f.swY, swordAngle: f.swA,
-    swordLen: 80, swordW: 15, swordHandle: 20, swordBlur: !!f.smear,
+    swordLen: f.len, swordW: 15, swordHandle: 20, swordBlur: !!f.smear,
   }, (dst, gx, gy, swX, swY) => {
-    // Sleek flat horizontal cyan wave slicing forward across the front (+x)!
-    if (f.smear) drawCrescentArc(dst, gx + 22, gy - 32, 86, f.smear[0], f.smear[1], 12, SMEAR_CYAN, f.aM || 1, 1.06, 0.19);
+    if (f.smear) drawCrescentArc(dst, swX, swY, f.len - 3, f.smear[0], f.smear[1], 13, SMEAR_CYAN, f.aM || 1, 1.02, 0.56);
     if (f.burst) {
-      const tipX = swX + Math.cos(f.swA) * 78, tipY = swY + Math.sin(f.swA) * 78;
+      const tipX = swX + Math.cos(f.swA) * (f.len - 2), tipY = swY + Math.sin(f.swA) * (f.len - 2);
       drawStarburst(dst, tipX, tipY, 22, 4, [130, 232, 255]);
       drawSparks(dst, tipX, tipY, 11, 10, 24, [120, 224, 255]);
     }
   }));
 
-  // 8. ATK2 (8 frames): REVERSE FORWARD HORIZONTAL CLEAVE IN FRONT!
-  // Chains out of atk1 low-front coil -> whips horizontally forward-up across the front (+x)!
+  // 8. ATK2 (8 frames): EXACT copy of ATK1 reversed right-to-left (atk1[7..0])!
+  // Same full 180-degree sweeping horizontal arc, poses, and blade reach — starting high-right, slamming across the front, and sweeping all the way through to the left!
   anims.atk2 = [
-    { bX: 3,  bY: 2,  tR: 0.14,  lL: -0.22, lR: 0.28,  swX: 13, swY: -24, swA: 0.72,  front: true },
-    { bX: 9,  bY: 1,  tR: 0.22,  lL: -0.34, lR: 0.40,  swX: 20, swY: -28, swA: 0.24,  front: true,  smear: [1.85, 0.34] },
-    { bX: 16, bY: 0,  tR: 0.34,  lL: -0.48, lR: 0.54,  swX: 26, swY: -32, swA: -0.06, front: true,  smear: [1.72, -0.08], burst: true },
-    { bX: 17, bY: 0,  tR: 0.36,  lL: -0.52, lR: 0.56,  swX: 26, swY: -35, swA: -0.24, front: true,  smear: [1.35, -0.22], aM: 0.72 },
-    { bX: 14, bY: 1,  tR: 0.28,  lL: -0.42, lR: 0.46,  swX: 22, swY: -38, swA: -0.50, front: true },
-    { bX: 10, bY: 1,  tR: 0.20,  lL: -0.32, lR: 0.36,  swX: 19, swY: -38, swA: -0.48, front: true },
-    { bX: 6,  bY: 0,  tR: 0.12,  lL: -0.22, lR: 0.26,  swX: 16, swY: -36, swA: -0.36, front: true },
-    { bX: 3,  bY: 0,  tR: 0.06,  lL: -0.14, lR: 0.18,  swX: 15, swY: -34, swA: -0.22, front: true },
-  ].map((f, i) => renderPose(parts, {
+    { bX: 4,  bY: 0, tR: 0.08,  lL: -0.16, lR: 0.20, swX: 13, swY: -36, swA: -0.22, len: 68, front: true,  smear: null },
+    { bX: 9,  bY: 0, tR: 0.16,  lL: -0.28, lR: 0.32, swX: 16, swY: -39, swA: -0.44, len: 72, front: true,  smear: null },
+    { bX: 15, bY: 0, tR: 0.28,  lL: -0.44, lR: 0.48, swX: 22, swY: -37, swA: -0.34, len: 76, front: true,  smear: null },
+    { bX: 18, bY: 0, tR: 0.36,  lL: -0.52, lR: 0.56, swX: 26, swY: -33, swA: -0.06, len: 82, front: true,  smear: [-0.85, -0.06], aM: 1.0, burst: true },
+    { bX: 15, bY: 1, tR: 0.30,  lL: -0.46, lR: 0.52, swX: 23, swY: -31, swA: 0.20,  len: 78, front: true,  smear: [0.20, 1.12],   aM: 0.95 },
+    { bX: 6,  bY: 1, tR: 0.14,  lL: -0.34, lR: 0.40, swX: 15, swY: -32, swA: 0.54,  len: 68, front: true,  smear: [0.54, 1.80],   aM: 0.88 },
+    { bX: -2, bY: 2, tR: -0.10, lL: -0.26, lR: 0.30, swX: -6, swY: -33, swA: 2.62,  len: 66, front: false, smear: [0.85, 2.62],   aM: 0.72 },
+    { bX: -4, bY: 1, tR: -0.18, lL: -0.18, lR: 0.24, swX: -4, swY: -41, swA: -2.25, len: 70, front: false, smear: null },
+  ].map(f => renderPose(parts, {
     swordMode: 'drawn', twoHands: true, expr: 'angry',
     bodyX: f.bX, bodyY: f.bY, torsoRot: f.tR,
     legLRot: f.lL, legRRot: f.lR,
-    cloakLRot: 0.26 + Math.max(0, f.tR) * 0.7, cloakLSx: 1.18,
+    cloakLRot: 0.28 + Math.max(0, f.tR) * 0.7, cloakLSx: 1.20,
+    cloakRRot: 0.30,
     swordFront: f.front, swordX: f.swX, swordY: f.swY, swordAngle: f.swA,
-    swordLen: 80, swordW: 15, swordHandle: 20, swordBlur: !!f.smear,
+    swordLen: f.len, swordW: 15, swordHandle: 20, swordBlur: !!f.smear,
   }, (dst, gx, gy, swX, swY) => {
-    // Reverse flat horizontal cyan wave sweeping forward across the front (+x)!
-    if (f.smear) drawCrescentArc(dst, gx + 22, gy - 32, 86, f.smear[0], f.smear[1], 12, SMEAR_CYAN, f.aM || 1, 1.06, 0.19);
+    if (f.smear) drawCrescentArc(dst, swX, swY, f.len - 3, f.smear[0], f.smear[1], 13, SMEAR_CYAN, f.aM || 1, 1.02, 0.56);
     if (f.burst) {
-      const tipX = swX + Math.cos(f.swA) * 78, tipY = swY + Math.sin(f.swA) * 78;
-      drawStarburst(dst, tipX, tipY, 22, 4, [226, 248, 255]);
-      drawSparks(dst, tipX, tipY, 17, 10, 24, [156, 224, 255]);
+      const tipX = swX + Math.cos(f.swA) * (f.len - 2), tipY = swY + Math.sin(f.swA) * (f.len - 2);
+      drawStarburst(dst, tipX, tipY, 22, 4, [130, 232, 255]);
+      drawSparks(dst, tipX, tipY, 11, 10, 24, [120, 224, 255]);
     }
   }));
 
@@ -1272,31 +1416,63 @@ function buildAllHeroAnims(parts) {
     }
   }));
 
-  // 10. UPPERCUT (8 frames): Blazing flame-wreathed rising strike w/ angry face & both hands locked on hilt!
+  // 10. UPPERCUT (8 frames): EXACT Cloud Up-Air (SSBU CloudUAir.gif) pose progression!
+  // F0-F1: Crouched wind-up holding Buster Sword flat horizontally across waist/chest.
+  // F2: Explosive lift driving horizontal sword up past head.
+  // F3-F5: Iconic vertical jump w/ tucked left knee & straight right leg, BOTH arms thrust up in V-brace holding Buster Sword flat overhead!
+  // F6-F7: Clean lowering descent back to battle stance.
   anims.hero_uppercut = [
-    { bY: 7,  tR: 0.32,  swX: 16, swY: -26, swA: 0.36,  front: true,  glow: [255, 168, 52], gA: 0.35 },
-    { bY: 3,  tR: 0.20,  swX: 20, swY: -30, swA: -0.05, front: true,  glow: [255, 178, 62], gA: 0.65, smear: [-0.25, 0.78] },
-    { bY: -6, tR: -0.06, swX: 20, swY: -42, swA: -1.04, front: true,  glow: [255, 206, 86], gA: 0.90, smear: [-1.25, 0.38], burst: true },
-    { bY: -14, tR: -0.18, swX: 20, swY: -48, swA: -1.48, front: false, glow: [255, 220, 110], gA: 0.95, smear: [-1.72, -0.45] },
-    { bY: -18, tR: -0.16, swX: 14, swY: -50, swA: -1.85, front: false, glow: [255, 178, 62], gA: 0.75, smear: [-1.95, -0.95] },
-    { bY: -14, tR: -0.08, swX: 14, swY: -48, swA: -2.05, front: false, glow: [255, 142, 42], gA: 0.45 },
-    { bY: -8, tR: 0.02,  swX: 16, swY: -44, swA: -2.18, front: false, glow: [255, 122, 32], gA: 0.20 },
-    { bY: -2, tR: 0.06,  swX: 16, swY: -42, swA: -2.35, front: false, glow: null, gA: 0 },
-  ].map((f, i) => renderPose(parts, {
+    { bX: -1, bY: 3,   tR: 0.26,  hY: 3, swX: -10, swY: -24, swA: 0.12,  len: 68, over: false, glow: null, gA: 0, smear: false, burst: false,
+      cL: 0.42, cR: 0.22, legs: { lThigh: -0.78, lShin: 1.05, rThigh: -0.58, rShin: 0.92, rearRight: false } },
+    { bX: 0,  bY: 1,   tR: 0.18,  hY: 2, swX: -12, swY: -36, swA: 0.04,  len: 68, over: false, glow: [190, 232, 255], gA: 0.30, smear: false, burst: false,
+      cL: 0.30, cR: 0.32, legs: { lThigh: -0.52, lShin: 0.85, rThigh: -0.18, rShin: 0.42, rearRight: false } },
+    { bX: 0,  bY: -6,  tR: 0.04,  hY: 3, swX: -12, swY: -66, swA: -0.06, len: 70, over: true,  glow: [170, 230, 255], gA: 0.58, smear: 'rise', burst: false,
+      cL: 0.18, cR: 0.48, legs: { lThigh: -0.92, lShin: 1.15, rThigh: 0.04,  rShin: 0.08, rearRight: false } },
+    { bX: 0,  bY: -12, tR: -0.04, hY: 3, swX: -12, swY: -76, swA: -0.12, len: 72, over: true,  glow: [235, 250, 255], gA: 0.92, smear: 'peak', burst: true,
+      cL: 0.08, cR: 0.62, legs: { lThigh: -1.16, lShin: 1.38, rThigh: 0.06,  rShin: 0.05, rearRight: false } },
+    { bX: 0,  bY: -14, tR: -0.05, hY: 3, swX: -12, swY: -78, swA: -0.17, len: 70, over: true,  glow: [185, 236, 255], gA: 0.68, smear: 'hold', burst: false,
+      cL: 0.04, cR: 0.72, legs: { lThigh: -1.18, lShin: 1.40, rThigh: 0.05,  rShin: 0.06, rearRight: false } },
+    { bX: 0,  bY: -11, tR: -0.03, hY: 3, swX: -12, swY: -76, swA: -0.22, len: 70, over: true,  glow: [140, 212, 255], gA: 0.36, smear: false, burst: false,
+      cL: 0.10, cR: 0.66, legs: { lThigh: -1.04, lShin: 1.24, rThigh: 0.06,  rShin: 0.08, rearRight: false } },
+    { bX: 1,  bY: -6,  tR: 0.05,  hY: 2, swX: -8,  swY: -68, swA: -0.46, len: 68, over: true,  glow: [120, 202, 255], gA: 0.16, smear: false, burst: false,
+      cL: 0.18, cR: 0.50, legs: { lThigh: -0.72, lShin: 0.88, rThigh: 0.10,  rShin: 0.18, rearRight: false } },
+    { bX: 2,  bY: -1,  tR: 0.12,  hY: 1, swX: -6,  swY: -52, swA: -0.68, len: 66, over: false, glow: null, gA: 0, smear: false, burst: false,
+      cL: 0.24, cR: 0.34, legs: { lThigh: -0.34, lShin: 0.44, rThigh: 0.18,  rShin: 0.22, rearRight: false } },
+  ].map((f) => renderPose(parts, {
     swordMode: 'drawn', twoHands: true, expr: 'angry',
-    bodyY: f.bY, torsoRot: f.tR,
-    legLRot: f.bY < -4 ? 0.38 : -0.35,
-    legRRot: f.bY < -4 ? -0.52 : 0.38,
-    cloakLRot: f.bY < -4 ? -0.32 : 0.18, cloakRRot: f.bY < -4 ? -0.25 : 0.14,
-    swordFront: f.front, swordX: f.swX, swordY: f.swY, swordAngle: f.swA,
-    swordLen: 76, swordW: 15, swordHandle: 20,
+    cloudUAir: true, cloudUAirOverhead: f.over, cloudBraceU: 29,
+    bodyX: f.bX, bodyY: f.bY, torsoRot: f.tR, headY: f.hY,
+    artLegs: f.legs,
+    cloakLRot: f.cL, cloakLSx: 1.05,
+    cloakRRot: f.cR,
+    swordFront: true, swordX: f.swX, swordY: f.swY, swordAngle: f.swA,
+    swordLen: f.len, swordW: 15, swordHandle: 18,
     swordGlow: f.glow, swordGlowA: f.gA, swordBlur: !!f.smear,
   }, (dst, gx, gy, swX, swY) => {
-    if (f.smear) drawCrescentArc(dst, gx + 10, gy - 36, 74, f.smear[0], f.smear[1], 15, SMEAR_FIRE, 1);
+    if (f.smear) {
+      const midX = swX + Math.cos(f.swA) * (f.len * 0.52);
+      const midY = swY + Math.sin(f.swA) * (f.len * 0.52);
+      const aM = f.smear === 'peak' ? 1.0 : f.smear === 'hold' ? 0.58 : 0.72;
+      // Wide upward-sweeping horizontal crescent rising right off the flat overhead blade edge!
+      drawCrescentArc(dst, midX, midY + 12, f.len * 0.58, -2.65, -0.45, f.smear === 'peak' ? 14 : 10, SMEAR_CYAN, aM, 1.08, 0.48);
+      if (f.smear === 'peak') {
+        // Vertical upward motion speed lines shooting straight above the Buster Sword edge
+        for (let s = -24; s <= 32; s += 8) {
+          const lx = Math.round(midX + s);
+          const baseLy = Math.round(midY - 8 + s * Math.sin(f.swA) * 0.6);
+          const h = 10 + ((Math.abs(s * 7) % 11));
+          for (let k = 0; k < h; k++) {
+            const al = Math.round((1 - k / h) * 215);
+            setPx(dst, lx, baseLy - k, 224, 248, 255, al);
+          }
+        }
+      }
+    }
     if (f.burst) {
-      const tipX = swX + Math.cos(f.swA) * 74, tipY = swY + Math.sin(f.swA) * 74;
-      drawStarburst(dst, tipX, tipY, 24, 5, [255, 198, 72]);
-      drawSparks(dst, tipX, tipY, 31, 12, 28, [255, 128, 36]);
+      const bTipX = swX + Math.cos(f.swA) * (f.len * 0.65);
+      const bTipY = swY + Math.sin(f.swA) * (f.len * 0.65) - 6;
+      drawStarburst(dst, bTipX, bTipY, 20, 4, [196, 244, 255]);
+      drawSparks(dst, bTipX, bTipY, 23, 10, 24, [120, 226, 255]);
     }
   }));
 
@@ -1553,8 +1729,8 @@ async function main() {
   const animsBase = buildAllHeroAnims(partsBase);
   const animsUltra = buildAllHeroAnims(partsUltra);
 
-  // 4x Zoomed QA strip of crouch:0, run:0 (right front/left back), run:4 (left front/right back), hurt:1, die:3
-  const zFrames = [animsBase.hero_crouch[0], animsBase.run[0], animsBase.run[4], animsBase.hurt[1], animsBase.die[3]];
+  // 4x Zoomed QA strip of all 7 hero_parry frames matching CloudUSmash.gif
+  const zFrames = animsBase.hero_parry;
   const zC = makeBuf(zFrames.length * 460, 420);
   for (let i = 0; i < zC.data.length; i += 4) { zC.data[i]=26; zC.data[i+1]=26; zC.data[i+2]=38; zC.data[i+3]=255; }
   zFrames.forEach((fr, fi) => {

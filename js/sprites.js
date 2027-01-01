@@ -101,7 +101,7 @@ export const ANIM_MAP = {
     jump:     { fps: 30, loop: false, seq: hold([['jump',0,2],['jump',1,3],['jump',2,4],['jump',3,5],['jump',4,4],['jump',5,4]]) },
     crouch:   { fps: 30, loop: true,  seq: hold([['hero_crouch',0,12],['hero_crouch',1,12],['hero_crouch',2,12]]) },
     crouch_slash: { fps: 30, loop: false, seq: hold([['crouch_slash',0,2],['crouch_slash',1,2],['crouch_slash',2,3],['crouch_slash',3,2],['crouch_slash',4,2],['crouch_slash',5,2]]) },
-    guard:    { fps: 30, loop: false, seq: hold([['hero_parry',0,4],['hero_parry',1,6],['hero_parry',2,8]]) },
+    guard:    { fps: 30, loop: false, seq: hold([['hero_parry',0,2],['hero_parry',1,2],['hero_parry',2,2],['hero_parry',3,10]]) },
     atk1:     { fps: 30, loop: false, seq: hold([['atk1',0,2],['atk1',1,2],['atk1',2,2],['atk1',3,2],['atk1',4,3],['atk1',5,2],['atk1',6,2],['atk1',7,2]]) },
     atk2:     { fps: 30, loop: false, seq: hold([['atk2',0,2],['atk2',1,2],['atk2',2,2],['atk2',3,3],['atk2',4,2],['atk2',5,2],['atk2',6,2],['atk2',7,2]]) },
     atk3:     { fps: 30, loop: false, seq: hold([['atk3',0,2],['atk3',1,2],['atk3',2,2],['atk3',3,2],['atk3',4,2],['atk3',5,4],['atk3',6,2],['atk3',7,2],['atk3',8,2],['atk3',9,2]]) },
@@ -203,7 +203,7 @@ function loadImage(src) {
 
 export async function loadAllAssets() {
   const bgKeys = ['bridge', 'courtyard', 'cathedral', 'catacombs', 'library', 'clocktower', 'sanctum'];
-  const V = '?v=guts5';
+  const V = '?v=guts19';
   const [atlasBase, metaBase, atlasExt, metaExt, atlasHeroUI, metaHeroUI, ...bgImgs] = await Promise.all([
     loadImage(`./assets/atlas.webp${V}`),
     fetch(`./assets/atlas_meta.json${V}`).then(r => r.json()),
