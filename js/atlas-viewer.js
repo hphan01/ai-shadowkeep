@@ -60,7 +60,7 @@ const STATIC_ASSETS = [
   { title: 'Hero Ultra Atlas Sheet', file: './assets/atlas_hero_ui.webp?v=guts22', desc: 'Silver-white hair Ultra versions of every new hero frame & portrait', contain: true },
   { title: 'Enemies Reference Sheet', file: './assets/enemies_sheet.jpg', desc: 'Original enemy art sheet', contain: true },
   { title: 'Boss Reference Sheet', file: './assets/boss_sheet.jpg', desc: 'Original boss art sheet', contain: true },
-  { title: 'Social Share Card', file: './assets/og-share.jpg', desc: 'OpenGraph / Twitter card image (1200x630)', contain: false },
+  { title: 'Social Share Card', file: './assets/og-share.jpg?v=guts22', desc: 'OpenGraph / Twitter card image (1200x630)', contain: false },
   { title: 'Apple Touch Icon', file: './assets/apple-touch-icon.png', desc: 'iOS / iPadOS home screen icon (180x180)', contain: true },
 ];
 
