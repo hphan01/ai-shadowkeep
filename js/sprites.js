@@ -17,7 +17,7 @@ export const assets = {
 // Canonical natural facing direction of each sprite group (+1 = faces right, -1 = faces left)
 export const NATURAL_FACING = {
   idle: 1, run: 1, jump: 1, atk1: 1, atk2: 1, atk3: 1, dash: 1, plunge: 1, spell: 1, hurt: 1, die: 1,
-  hero_uppercut: 1, hero_parry: 1, hero_crouch: 1, crouch_slash: 1,
+  hero_uppercut: 1, hero_parry: 1, hero_crouch: 1, crouch_slash: 1, hero_charge: 1, hero_fsmash: 1,
   portrait: 1, spell_bolt: 1,
   // Legacy enemy sprites in atlas.webp naturally face RIGHT (skeleton[1] mirrored -> corrected via FRAME_FLIP!)
   skeleton: 1, bat: 1, knight: 1, wraith: 1,
@@ -102,6 +102,8 @@ export const ANIM_MAP = {
     crouch:   { fps: 30, loop: true,  seq: hold([['hero_crouch',0,12],['hero_crouch',1,12],['hero_crouch',2,12]]) },
     crouch_slash: { fps: 30, loop: false, seq: hold([['crouch_slash',0,2],['crouch_slash',1,2],['crouch_slash',2,3],['crouch_slash',3,2],['crouch_slash',4,2],['crouch_slash',5,2]]) },
     guard:    { fps: 30, loop: false, seq: hold([['hero_parry',0,2],['hero_parry',1,2],['hero_parry',2,2],['hero_parry',3,10]]) },
+    charge:   { fps: 30, loop: true,  seq: hold([['hero_charge',0,5],['hero_charge',1,5],['hero_charge',2,5],['hero_charge',3,5],['hero_charge',4,5]]) },
+    fsmash:   { fps: 30, loop: false, seq: hold([['hero_fsmash',0,2],['hero_fsmash',1,2],['hero_fsmash',2,3],['hero_fsmash',3,2],['hero_fsmash',4,2],['hero_fsmash',5,4],['hero_fsmash',6,3],['hero_fsmash',7,4],['hero_fsmash',8,3]]) },
     atk1:     { fps: 30, loop: false, seq: hold([['atk1',0,2],['atk1',1,2],['atk1',2,2],['atk1',3,2],['atk1',4,3],['atk1',5,2],['atk1',6,2],['atk1',7,2]]) },
     atk2:     { fps: 30, loop: false, seq: hold([['atk2',0,2],['atk2',1,2],['atk2',2,2],['atk2',3,3],['atk2',4,2],['atk2',5,2],['atk2',6,2],['atk2',7,2]]) },
     atk3:     { fps: 30, loop: false, seq: hold([['atk3',0,2],['atk3',1,2],['atk3',2,2],['atk3',3,2],['atk3',4,2],['atk3',5,4],['atk3',6,2],['atk3',7,2],['atk3',8,2],['atk3',9,2]]) },
@@ -203,7 +205,7 @@ function loadImage(src) {
 
 export async function loadAllAssets() {
   const bgKeys = ['bridge', 'courtyard', 'cathedral', 'catacombs', 'library', 'clocktower', 'sanctum'];
-  const V = '?v=guts19';
+  const V = '?v=guts22';
   const [atlasBase, metaBase, atlasExt, metaExt, atlasHeroUI, metaHeroUI, ...bgImgs] = await Promise.all([
     loadImage(`./assets/atlas.webp${V}`),
     fetch(`./assets/atlas_meta.json${V}`).then(r => r.json()),

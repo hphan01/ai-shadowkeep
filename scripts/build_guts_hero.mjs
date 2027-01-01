@@ -521,13 +521,38 @@ function segmentParts(master) {
     return true;
   });
 
-  // Clean torso variant without the baked-in foreground iron arm (viewer-left, x<28)
-  // used when raising the foreground right arm to hold the Buster Sword across the body.
-  const torsoNoRightArm = cropPart(master, 28, 38, 48, 60, (x, y) => {
+  // Clean torso variant (full 28x23 dimensions matching torso!) without the baked-in foreground iron arm,
+  // with the left collar, chest plate, waist belt & crisp outline cleanly filled in so swinging the arm never leaves a hollow gap.
+  const torsoNoRightArm = cropPart(master, 21, 38, 48, 60, (x, y) => {
+    if (x < 28) return false;
     if (y < 42 && x > 44) return false;
     if (x >= 46 && y >= 43 && y <= 52) return false;
     return true;
   });
+  for (let ly = 3; ly <= 21; ly++) {
+    // Reconstruct left shoulder collar, chest armor & belt edge (x = 24..27 -> local x = 3..6)
+    const minLx = ly <= 5 ? 4 : ly <= 14 ? 3 : ly <= 19 ? 4 : 5;
+    for (let lx = minLx; lx <= 6; lx++) {
+      if (ly <= 5) {
+        // Dark cloak collar fold & iron gorget rim
+        setPx(torsoNoRightArm, lx, ly, lx === minLx ? 20 : 38, lx === minLx ? 17 : 34, lx === minLx ? 28 : 48, 255);
+      } else if (ly <= 15) {
+        // Segmented dark slate-iron chest plates matching right side shading
+        const seam = (ly % 3 === 0);
+        const hi = (lx === 6 && !seam);
+        const r = lx === minLx ? 16 : seam ? 24 : hi ? 64 : 44;
+        const g = lx === minLx ? 14 : seam ? 22 : hi ? 58 : 40;
+        const b = lx === minLx ? 22 : seam ? 34 : hi ? 78 : 54;
+        setPx(torsoNoRightArm, lx, ly, r, g, b, 255);
+      } else if (ly <= 19) {
+        // Warm dark-bronze waist belt continuation
+        setPx(torsoNoRightArm, lx, ly, lx === minLx ? 32 : 76, lx === minLx ? 20 : 48, lx === minLx ? 22 : 42, 255);
+      } else {
+        // Lower tasset rim
+        setPx(torsoNoRightArm, lx, ly, 30, 27, 40, 255);
+      }
+    }
+  }
 
   const cloakLeft = cropPart(master, 0, 39, 25, 74, (x, y) => {
     if (x >= 22 && y >= 44 && y <= 62) return false;
@@ -535,12 +560,49 @@ function segmentParts(master) {
     return true;
   });
 
-  // Clean cape without the baked-in hanging iron arm/fist (x>=15) or stray collar sliver (y<=47, x>=12)
-  const cloakLeftClean = cropPart(master, 0, 39, 15, 74, (x, y) => {
-    if (y <= 47 && x >= 12) return false;
+  // Clean cape at FULL 26x36 dimensions (exact same pivot (23, 8) as idle's cloakLeft!),
+  // keeping all clean left/bottom cape folds and filling the inner cape panel & shoulder root behind where the iron arm sat.
+  const cloakLeftClean = cropPart(master, 0, 39, 25, 74, (x, y) => {
     if (x >= 15) return false;
     return true;
   });
+  // Fill upper shoulder root & flowing inner cloak behind left shoulder/back/hip (local x = 14..23, y = 0..27)
+  for (let ly = 0; ly <= 29; ly++) {
+    // Upper collar attaches at x=16..23 (ly=0..4); torso back sits behind x=14..22; curves inward with tattered points below waist
+    const startX = ly <= 3 ? 15 : 14;
+    const endX = ly <= 2 ? 23
+      : ly <= 13 ? 22
+      : ly <= 16 ? 21
+      : ly <= 18 ? 20
+      : ly <= 20 ? 19
+      : ly <= 22 ? 18
+      : ly <= 24 ? 17
+      : ly <= 26 ? 16
+      : ly <= 28 ? 15
+      : 14;
+    if (ly <= 1 && endX < 17) continue;
+    for (let lx = startX; lx <= endX; lx++) {
+      // Preserve any existing solid pixels already at x=14
+      const curA = cloakLeftClean.data[(ly * cloakLeftClean.w + lx) * 4 + 3];
+      if (curA > 200 && lx === 14) continue;
+      // Rich vertical cape fold shading in exact native dark charcoal-violet palette
+      const fold = ((lx + Math.floor(ly * 0.25)) % 4);
+      const isRightEdge = (lx === endX);
+      const isTopEdge = (ly === 0 || (ly === 1 && lx >= 21));
+      const isBottomTip = (ly >= 25 && (lx >= endX - 1));
+      let r, g, b;
+      if (isRightEdge || isTopEdge || isBottomTip) {
+        r = 18; g = 16; b = 26;
+      } else if (fold === 0) {
+        r = 46; g = 42; b = 60;
+      } else if (fold === 1 || fold === 2) {
+        r = 34; g = 30; b = 46;
+      } else {
+        r = 24; g = 21; b = 34;
+      }
+      setPx(cloakLeftClean, lx, ly, r, g, b, 255);
+    }
+  }
 
   const cloakRight = cropPart(master, 46, 48, 65, 69, (x, y) => {
     if (x <= 50 && y >= 55 && y <= 68) return false;
@@ -548,24 +610,47 @@ function segmentParts(master) {
     return true;
   });
 
-  const cloakRightClean = cropPart(master, 46, 51, 63, 68, (x, y) => {
+  // Clean right cape at full 20x22 dimensions (same pivot (2, 4) as cloakRight):
+  // strips peach/tan forearm & bandage overhang (y<=51, x<=56) and fills smooth shaded upper cape folds & shoulder root.
+  const cloakRightClean = cropPart(master, 46, 48, 65, 69, (x, y) => {
     if (x <= 50 && y >= 55 && y <= 68) return false;
-    if (x >= 63) return false;
+    if (y <= 51 && x <= 57) return false;
     return true;
   });
+  for (let ly = 0; ly <= 4; ly++) {
+    const startX = ly <= 1 ? 0 : 1;
+    const endX = 4 + ly * 2;
+    for (let lx = startX; lx <= Math.min(12, endX); lx++) {
+      const edge = (ly === 0 || lx === endX);
+      const fold = (lx + ly) % 3 === 0;
+      setPx(cloakRightClean, lx, ly, edge ? 18 : fold ? 42 : 30, edge ? 16 : fold ? 38 : 26, edge ? 26 : fold ? 56 : 42, 255);
+    }
+  }
 
   const armIron = cropPart(master, 17, 42, 28, 60);
   const legL = cropPart(master, 16, 58, 34, 81);
-  // Clean left-side leg without the baked-in bottom half of the hanging iron fist (x<=22, y<=67)
+  // Clean left-side leg without the baked-in iron fist tip (x<=21, y<=61), keeping and smoothing the upper thigh armor!
   const legLClean = cropPart(master, 16, 58, 34, 81, (x, y) => {
-    if (x <= 22 && y <= 67) return false;
+    if (x <= 21 && y <= 61) return false;
+    if (x === 22 && y <= 60) return false;
     return true;
   });
+  // Round upper-left armored thigh edge cleanly where iron fist previously overlapped
+  for (let ly = 2; ly <= 8; ly++) {
+    const startX = ly <= 3 ? 7 : ly <= 5 ? 6 : 5;
+    for (let lx = startX; lx <= 8; lx++) {
+      const curA = legLClean.data[(ly * legLClean.w + lx) * 4 + 3];
+      if (curA > 200) continue;
+      const seam = (ly % 3 === 0);
+      setPx(legLClean, lx, ly, seam ? 28 : 54, seam ? 25 : 48, seam ? 38 : 66, 255);
+    }
+  }
   const legR = cropPart(master, 36, 58, 55, 80);
 
   addOutline(torso, 14, 12, 20);
   addOutline(torsoNoRightArm, 14, 12, 20);
   addOutline(cloakLeftClean, 14, 12, 20);
+  addOutline(cloakRightClean, 14, 12, 20);
   addOutline(armIron, 14, 12, 20);
   addOutline(legL, 14, 12, 20);
   addOutline(legLClean, 14, 12, 20);
@@ -1038,7 +1123,7 @@ function renderCharacterToBuf(parts, p, target) {
     drawRotated(target, parts.cloakLeft, 23, 8, gx - 12 + p.cloakLX, gy - 36 + p.cloakLY, p.cloakLRot, p.cloakLSx, 1);
     drawRotated(target, parts.cloakRight, 2, 4, gx + 12 + p.cloakRX, gy - 29 + p.cloakRY, p.cloakRRot, 1, 1);
   } else {
-    drawRotated(target, parts.cloakLeftClean, 14, 8, gx - 9 + txOff * 0.45 + p.cloakLX, gy - 35 + tyOff * 0.45 + p.cloakLY, p.cloakLRot, p.cloakLSx, 1);
+    drawRotated(target, parts.cloakLeftClean, 23, 8, gx - 12 + txOff * 0.55 + p.cloakLX, gy - 36 + tyOff * 0.55 + p.cloakLY, p.cloakLRot, p.cloakLSx, 1);
     drawRotated(target, parts.cloakRightClean, 2, 4, gx + 12 + txOff * 0.35 + p.cloakRX, gy - 29 + tyOff * 0.35 + p.cloakRY, p.cloakRRot, 1, 1);
   }
 
@@ -1090,7 +1175,7 @@ function renderCharacterToBuf(parts, p, target) {
   if (p.idleOriginal) {
     drawRotated(target, parts.torso, 14, 21, gx, gy - 23, p.torsoRot, 1, 1);
   } else {
-    drawRotated(target, parts.torsoNoRightArm, 7, 21, gx, gy - 23, p.torsoRot, 1, 1);
+    drawRotated(target, parts.torsoNoRightArm, 14, 21, gx, gy - 23, p.torsoRot, 1, 1);
   }
 
   // 6b. Cloud U-Air overhead upper arms & forearms reaching cleanly past the ears up to the overhead blade
@@ -1250,8 +1335,8 @@ function buildAllHeroAnims(parts) {
     artLegs: { rThigh: f.rT, rShin: f.rS, lThigh: f.lT, lShin: f.lS, rearRight: f.rearR },
     runArmIron: { shAng: f.shA, elAng: f.elA },
     armBanRot: f.aBR, armBanY: Math.round(f.bY * 0.3),
-    cloakLRot: f.cL, cloakLX: -5, cloakLSx: 1.15,
-    cloakRRot: f.cL * 0.85, cloakRX: -3,
+    cloakLRot: f.cL, cloakLX: -1, cloakLSx: 1.15,
+    cloakRRot: f.cL * 0.85, cloakRX: -1,
   }));
 
   // 3. JUMP (6 frames): Picture shoulder-slung sword + athletic leap & brace!
@@ -1509,7 +1594,7 @@ function buildAllHeroAnims(parts) {
       headX: 4, headY: 1, headRot: -0.16,
       legLRot: -0.58, legLX: -5, legRRot: 0.52, legRX: 4,
       armIronRot: 0.55,
-      cloakLRot: 0.46, cloakLX: -5, cloakLSx: f.cS, cloakRRot: 0.42,
+      cloakLRot: 0.46, cloakLX: -1, cloakLSx: f.cS, cloakRRot: 0.42,
       skipTrim: true,
     };
     const poseBuf = renderPose(parts, poseCfg);
@@ -1574,7 +1659,7 @@ function buildAllHeroAnims(parts) {
     artLegs: { rThigh: f.rT, rShin: f.rS, lThigh: f.lT, lShin: f.lS, rearRight: false },
     runArmIron: { shAng: f.shA, elAng: f.elA },
     armBanRot: -0.12,
-    cloakLRot: f.cL, cloakLX: -4, cloakRRot: f.cR,
+    cloakLRot: f.cL, cloakLX: -1, cloakRRot: f.cR,
   }));
 
   // 15. DIE (4 frames): Stagger -> Drop to knees -> Crumple forward -> Lying flat DEAD on floor (no leg sticking up!)
@@ -1601,7 +1686,7 @@ function buildAllHeroAnims(parts) {
       swordMode: 'drawn', twoHands: true, expr: 'dead',
       bodyX: 2, bodyY: 19, torsoRot: 0.92, headX: 12, headY: 10, headRot: 0.42,
       artLegs: { rThigh: -1.18, rShin: -1.36, lThigh: -1.28, lShin: -1.44, rearRight: false },
-      cloakLRot: 0.65, cloakLX: -4, cloakLY: 6, cloakRRot: 0.45,
+      cloakLRot: 0.65, cloakLX: -1, cloakLY: 6, cloakRRot: 0.45,
       swordFront: true, swordX: 22, swordY: -12, swordAngle: 0.05,
       swordLen: 64, swordW: 13, swordHandle: 18,
     }),
@@ -1609,16 +1694,16 @@ function buildAllHeroAnims(parts) {
     (() => {
       const f = makeBuf(FW, FH);
       const gx = BASE_AX, gy = BASE_AY;
-      // 1. Tattered dark cape spread flat on the floor
-      drawRotated(f, parts.cloakLeft, 23, 8, gx - 20, gy - 8, 1.38, 1.05, 0.72);
-      drawRotated(f, parts.cloakRight, 2, 4, gx + 2, gy - 6, 1.48, 0.85, 0.72);
+      // 1. Tattered dark cape spread flat on the floor (clean arm-free cape!)
+      drawRotated(f, parts.cloakLeftClean, 23, 8, gx - 20, gy - 8, 1.38, 1.05, 0.72);
+      drawRotated(f, parts.cloakRightClean, 2, 4, gx + 2, gy - 6, 1.48, 0.85, 0.72);
       // 2. Dragonslayer dropped horizontally flat on the ground beside/under his chest
       drawDragonslayer(f, gx + 14, gy - 3, 0.03, { len: 64, bladeW: 12, handleLen: 18 });
       // 3. Both articulated legs stretched horizontally FLAT along the floor (gy - 6 -> boots flush at gy!)
       drawArmoredLeg(f, gx - 18, gy - 7, -1.52, -1.56, true);
       drawArmoredLeg(f, gx - 14, gy - 6, -1.48, -1.52, false);
-      // 4. Armored torso slumped flat on the floor
-      drawRotated(f, parts.torso, 14, 21, gx - 12, gy - 10, 1.46, 1, 1);
+      // 4. Clean arm-free armored torso slumped flat on the floor
+      drawRotated(f, parts.torsoNoRightArm, 14, 21, gx - 12, gy - 10, 1.46, 1, 1);
       // 5. Head slumped onto floor with peaceful closed eyes (drawn cleanly OVER sword/floor!)
       drawRotated(f, parts.headDead, 22, 39, gx + 18, gy - 14, 1.24, 1, 1);
       // 6. Limp outstretched bandaged arm resting over dropped hilt
@@ -1631,6 +1716,93 @@ function buildAllHeroAnims(parts) {
       return { buf: tr.buf, ax: BASE_AX - tr.offX, ay: BASE_AY - tr.offY };
     })(),
   ];
+
+  // 16. CHARGE STANCE (5 frames): Exact idle animation & shoulder-slung Buster Sword with his angry charge face + pulsing charge sparks!
+  anims.hero_charge = Array.from({ length: 5 }, (_, i) => {
+    const ph = (i / 5) * Math.PI * 2;
+    const breath = Math.sin(ph);
+    const sparkCols = [[140, 224, 255], [255, 226, 118], [255, 246, 186], [255, 214, 96], [160, 232, 255]];
+    const gC = sparkCols[i % sparkCols.length];
+    return renderPose(parts, {
+      swordMode: 'rest',
+      idleOriginal: true,
+      bodyY: Math.round(breath * 0.8),
+      headY: Math.round(Math.sin(ph - 0.5) * 0.8),
+      expr: 'angry',
+      torsoRot: breath * 0.015,
+      cloakLRot: Math.sin(ph - 0.8) * 0.07,
+      cloakLSx: 1 + Math.sin(ph) * 0.03,
+      cloakRRot: Math.sin(ph + 0.6) * 0.06,
+      armIronRot: breath * 0.03,
+      armBanY: Math.round(breath * 0.4),
+    }, (dst, gx, gy) => {
+      // Subtle pulsing charge sparks orbiting the hero & resting shoulder sword tip
+      const sx = gx - 24, sy = gy - 54;
+      drawSparks(dst, sx, sy, i * 23 + 9, 4 + (i % 3) * 2, 16 + (i === 2 ? 6 : 0), gC);
+      if (i === 2 || i === 3) drawStarburst(dst, sx + 2, sy - 2, i === 2 ? 12 : 9, 2, [255, 244, 178]);
+    });
+  });
+
+  // 17. FORWARD SMASH (9 frames): ONE massive, weighty Cloud F-Smash swing (NOT a combo)!
+  // F0-F3: dramatic rear coil wind-up -> F4: overhead release sweep ->
+  // F5: HUGE single horizontal forward lunge slam -> F6-F7: low wide-lunge follow-through hold -> F8: clean recover!
+  anims.hero_fsmash = [
+    // F0: Step back, start pulling sword down off shoulder
+    { bX: -2, bY: 3, tR: 0.16,  swX: 4,  swY: -30, swA: 0.24,  len: 70, front: true,  glow: [255, 218, 108], gA: 0.44,
+      legs: { lThigh: -0.36, lShin: 0.48, rThigh: 0.36, rShin: 0.12, rearRight: false } },
+    // F1: Sweep sword low behind waist/legs (clears ground cleanly!)
+    { bX: -5, bY: 2, tR: -0.06, swX: -6, swY: -33, swA: 2.84,  len: 70, front: false, glow: [255, 214, 98],  gA: 0.68,
+      legs: { lThigh: -0.26, lShin: 0.34, rThigh: 0.28, rShin: 0.10, rearRight: false } },
+    // F2: Pull blade high behind left shoulder
+    { bX: -8, bY: 1, tR: -0.24, swX: -5, swY: -42, swA: -2.38, len: 74, front: false, glow: [255, 232, 128], gA: 0.88,
+      legs: { lThigh: -0.20, lShin: 0.20, rThigh: 0.34, rShin: 0.10, rearRight: false } },
+    // F3: Peak tension rear coil overhead-back
+    { bX: -10, bY: 2, tR: -0.30, swX: -4, swY: -46, swA: -1.94, len: 76, front: false, glow: [255, 246, 178], gA: 1.0,
+      burst: 'coil',
+      legs: { lThigh: -0.30, lShin: 0.32, rThigh: 0.44, rShin: 0.16, rearRight: false } },
+    // F4: Explosive release whipping over head!
+    { bX: 7,  bY: 1, tR: 0.22,  swX: 14, swY: -42, swA: -0.62, len: 82, front: true,  glow: [255, 224, 112], gA: 0.96,
+      smear1: [-1.96, -0.62], sCol1: SMEAR_GOLD,
+      legs: { lThigh: -0.60, lShin: 0.24, rThigh: 0.68, rShin: 0.42, rearRight: false } },
+    // F5: ONE HUGE explosive horizontal-forward smash lunge!
+    { bX: 16, bY: 4, tR: 0.40,  swX: 24, swY: -30, swA: 0.06,  len: 88, front: true,  glow: [255, 246, 182], gA: 1.0,
+      smear2: [-1.52, 0.06], sCol2: SMEAR_CYAN, smear1: [-2.12, 0.06], sCol1: SMEAR_GOLD, burst: 'smash',
+      legs: { lThigh: -0.94, lShin: 0.40, rThigh: 0.90, rShin: 0.68, rearRight: false } },
+    // F6: Heavy ground-skimming wide-lunge follow-through!
+    { bX: 17, bY: 7, tR: 0.42,  swX: 22, swY: -25, swA: 0.10,  len: 82, front: true,  glow: [255, 222, 108], gA: 0.72,
+      smear1: [-0.95, 0.10], sCol1: SMEAR_GOLD, burst: 'follow',
+      legs: { lThigh: -1.04, lShin: 0.52, rThigh: 0.92, rShin: 0.82, rearRight: false } },
+    // F7: Iconic wide low lunge hold (CloudFSmash.gif ending pose!)
+    { bX: 16, bY: 7, tR: 0.38,  swX: 20, swY: -25, swA: 0.11,  len: 74, front: true,  glow: [255, 196, 68],  gA: 0.34,
+      legs: { lThigh: -1.00, lShin: 0.50, rThigh: 0.88, rShin: 0.78, rearRight: false } },
+    // F8: Clean rise back to ready stance
+    { bX: 8,  bY: 3, tR: 0.20,  swX: 14, swY: -29, swA: 0.12,  len: 70, front: true,  glow: null, gA: 0,
+      legs: { lThigh: -0.48, lShin: 0.34, rThigh: 0.48, rShin: 0.22, rearRight: false } },
+  ].map((f) => renderPose(parts, {
+    swordMode: 'drawn', twoHands: true, expr: 'angry',
+    bodyX: f.bX, bodyY: f.bY, torsoRot: f.tR, headY: f.bY >= 6 ? 2 : 0,
+    artLegs: f.legs,
+    cloakLRot: 0.34 + Math.max(0, f.tR) * 0.75, cloakLSx: 1.26,
+    cloakRRot: 0.34,
+    swordFront: f.front, swordX: f.swX, swordY: f.swY, swordAngle: f.swA,
+    swordLen: f.len, swordW: 16, swordHandle: 20,
+    swordGlow: f.glow, swordGlowA: f.gA, swordBlur: !!(f.smear1 || f.smear2),
+  }, (dst, gx, gy, swX, swY) => {
+    if (f.smear2) drawCrescentArc(dst, swX, swY, f.len - 2, f.smear2[0], f.smear2[1], 11, f.sCol2, 0.72, 1.04, 0.48);
+    if (f.smear1) drawCrescentArc(dst, swX, swY, f.len - 2, f.smear1[0], f.smear1[1], f.burst === 'smash' ? 20 : f.burst === 'follow' ? 12 : 14, f.sCol1, 1.0, 1.05, f.burst === 'smash' ? 0.72 : 0.56);
+    if (f.burst) {
+      const tipX = swX + Math.cos(f.swA) * (f.len - 2), tipY = swY + Math.sin(f.swA) * (f.len - 2);
+      if (f.burst === 'coil') {
+        drawStarburst(dst, tipX, tipY, 18, 3, [255, 242, 168]);
+        drawSparks(dst, tipX, tipY, 7, 8, 22, [255, 222, 108]);
+      } else if (f.burst === 'smash') {
+        drawStarburst(dst, tipX, tipY, 32, 6, [255, 248, 178]);
+        drawSparks(dst, tipX, tipY, 41, 18, 38, [255, 198, 72]);
+      } else if (f.burst === 'follow') {
+        drawSparks(dst, tipX, tipY, 53, 10, 26, [255, 214, 96]);
+      }
+    }
+  }));
 
   return anims;
 }
@@ -1765,6 +1937,8 @@ async function main() {
     { name: 'plunge', frames: animsBase.plunge },
     { name: 'spell', frames: animsBase.spell },
     { name: 'hero_parry', frames: animsBase.hero_parry },
+    { name: 'hero_charge', frames: animsBase.hero_charge },
+    { name: 'hero_fsmash', frames: animsBase.hero_fsmash },
     { name: 'dash', frames: animsBase.dash },
   ]);
   await writeContactSheet(path.join(QA_DIR, 'guts_ultra_sheet.png'), [
@@ -1773,6 +1947,8 @@ async function main() {
     { name: 'atk2', frames: animsUltra.atk2 },
     { name: 'atk3', frames: animsUltra.atk3 },
     { name: 'hero_uppercut', frames: animsUltra.hero_uppercut },
+    { name: 'hero_charge', frames: animsUltra.hero_charge },
+    { name: 'hero_fsmash', frames: animsUltra.hero_fsmash },
     { name: 'spell', frames: animsUltra.spell },
     { name: 'dash', frames: animsUltra.dash },
   ]);
@@ -1783,7 +1959,7 @@ async function main() {
   }
 
   const BASE_HERO_KEYS = new Set(['idle', 'run', 'jump', 'dash', 'spell', 'hurt', 'die', 'atk1', 'atk2', 'atk3', 'portrait']);
-  const EXT_HERO_KEYS  = new Set(['hero_parry', 'hero_crouch', 'hero_uppercut', 'plunge', 'crouch_slash']);
+  const EXT_HERO_KEYS  = new Set(['hero_parry', 'hero_crouch', 'hero_uppercut', 'plunge', 'crouch_slash', 'hero_charge', 'hero_fsmash']);
 
   const baseItems = await extractNonHeroItems('assets/atlas.webp', 'assets/atlas_meta.json', BASE_HERO_KEYS);
   for (const k of BASE_HERO_KEYS) {

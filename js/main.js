@@ -166,7 +166,9 @@ function newGameState() {
       // Enhanced 30-FPS action state
       anim: 'idle', animT: 0,
       atkCombo: 0, atkTimer: 0, atkDur: 0, atkHitDone: false, atkBuffer: false,
-      specialMove: null, // 'uppercut' | 'plunge' | 'crouch_slash'
+      specialMove: null, // 'uppercut' | 'plunge' | 'crouch_slash' | 'fsmash'
+      swordCharging: false, swordCharge: 0, swordChargeTick: 0, swordChargeMaxed: false,
+      atkHoldPending: false, atkHoldTime: 0, fsmashCharge: 0, fsmashHitStage: 0,
       spellTimer: 0, spellFired: false, spellMode: 'bolt',
       spellCharging: false, spellCharge: 0, spellChargeTier: 0, spellChargeTick: 0,
       wingFlapT: 0, wingAnimT: 0, healOrbList: [],
@@ -204,6 +206,7 @@ function enterRoom(roomId, sx, sy, showBanner = true) {
   const p = state.player;
   p.x = sx; p.y = sy >= GROUND_Y - 16 ? rmGround : sy; p.vx = 0; p.vy = 0;
   p.atkTimer = 0; p.spellTimer = 0; p.dashTimer = 0; p.specialMove = null;
+  p.swordCharging = false; p.swordCharge = 0; p.swordChargeMaxed = false; p.atkHoldPending = false; p.atkHoldTime = 0;
   state.projectiles = [];
   state.pickups = [];
   state.sparks = [];
@@ -534,6 +537,7 @@ function hurtPlayer(dmg, fromX, attacker = null) {
   p.invuln = 0.85;
   p.hurtTimer = 0.34;
   p.atkTimer = 0; p.spellTimer = 0; p.dashTimer = 0; p.guarding = false; p.specialMove = null;
+  p.swordCharging = false; p.swordCharge = 0; p.swordChargeMaxed = false; p.atkHoldPending = false; p.atkHoldTime = 0;
   const dir = p.x < fromX ? -1 : 1;
   p.vx = dir * 210;
   p.vy = -195;
@@ -794,6 +798,7 @@ function updatePlayer(dt) {
     p.vx = p.facing * 610;
     p.vy = 0;
     p.atkTimer = 0; p.spellTimer = 0; p.guarding = false; p.specialMove = null;
+    p.swordCharging = false; p.swordCharge = 0; p.swordChargeMaxed = false; p.atkHoldPending = false; p.atkHoldTime = 0;
     AudioSys.dash();
     spawnParticles(p.x, p.y - 34, 14, '#a264ff', 40, 180, 0.32, 0, 3);
     spawnAfterimage('hero', 'dash', 0, p.x, p.y, p.facing, 1.08, '#c082ff', 0.55);
@@ -991,28 +996,94 @@ function updatePlayer(dt) {
     return;
   }
 
-  // Attacks: 3-Hit Combo, Rising Uppercut (W+J), Diving Plunge (air S+J), Crouch Slash (ground S+J)
+  // Hold Left-Click (atk) Charge -> Cloud F-Smash 3-Hit Barrage!
+  // Quick tap (< 0.15s) fires instant atk1; holding enters hero_charge; releasing unleashes hero_fsmash!
   if (justPressed.atk) {
     if (!p.grounded && keys.down && p.atkTimer <= 0) {
+      p.swordCharging = false; p.atkHoldPending = false;
       p.specialMove = 'plunge';
       p.anim = 'plunge'; p.animT = 0;
       swingCounter++;
       AudioSys.slash(3);
       return;
     } else if (keys.up && p.atkTimer <= 0) {
+      p.swordCharging = false; p.atkHoldPending = false;
       startSpecialAttack(p, 'uppercut', moveX);
     } else if (keys.down && p.grounded && p.atkTimer <= 0) {
+      p.swordCharging = false; p.atkHoldPending = false;
       startSpecialAttack(p, 'crouch_slash', moveX);
     } else if (p.atkTimer > 0) {
       if (!p.specialMove && p.atkCombo < 3) p.atkBuffer = true;
+    } else if (p.grounded) {
+      p.atkHoldPending = true;
+      p.atkHoldTime = 0;
     } else {
       startComboAttack(p, 1, moveX);
     }
   }
 
+  // Handle tap vs hold detection for grounded sword charge
+  if (p.atkHoldPending && p.atkTimer <= 0) {
+    if (keys.atk && p.grounded && !p.guarding && !p.dashTimer && p.spellTimer <= 0 && !keys.up && !keys.down) {
+      p.atkHoldTime += dt;
+      if (p.atkHoldTime >= 0.15) {
+        p.atkHoldPending = false;
+        p.swordCharging = true;
+        p.swordCharge = 0;
+        p.swordChargeTick = 0;
+        p.swordChargeMaxed = false;
+        p.anim = 'charge'; p.animT = 0;
+        if (moveX !== 0) p.facing = moveX;
+        AudioSys.chargeTick(0);
+      }
+    } else {
+      p.atkHoldPending = false;
+      p.atkHoldTime = 0;
+      if (p.atkTimer <= 0 && !p.guarding && !p.dashTimer && p.spellTimer <= 0) {
+        startComboAttack(p, 1, moveX);
+      }
+    }
+  }
+
+  // Active sword charge hold stance (Cloud F-Smash wind-up)
+  if (p.swordCharging) {
+    if (!p.grounded || p.guarding || p.dashTimer > 0 || p.spellTimer > 0) {
+      p.swordCharging = false; p.swordCharge = 0; p.swordChargeMaxed = false;
+    } else if (keys.atk && p.swordCharge < 2.0) {
+      p.swordCharge += dt;
+      p.swordChargeTick -= dt;
+      if (moveX !== 0) p.facing = moveX;
+      p.vx *= Math.pow(0.0005, dt);
+      p.anim = 'charge'; p.animT += dt;
+      if (!p.swordChargeMaxed && p.swordCharge >= 0.85) {
+        p.swordChargeMaxed = true;
+        AudioSys.chargeTick(2);
+        spawnSpark(p.x + p.facing * 26, p.y - 26, '#fff29a', 36);
+        spawnParticles(p.x + p.facing * 24, p.y - 24, 14, '#ffe066', 45, 190, 0.36, -90, 3.2);
+      } else if (p.swordChargeTick <= 0) {
+        p.swordChargeTick = 0.16;
+        AudioSys.chargeTick(p.swordChargeMaxed ? 2 : p.swordCharge >= 0.42 ? 1 : 0);
+        const cCol = p.swordChargeMaxed ? '#fff29c' : p.swordCharge >= 0.42 ? '#ffd25a' : '#8ce4ff';
+        spawnParticles(p.x + p.facing * (18 + Math.random() * 24), p.y - 16 - Math.random() * 14, 2, cCol, 20, 85, 0.32, -85, 2.8);
+      }
+      p.vy += GRAVITY * dt;
+      movePlayerY(p, rm, dt);
+      return;
+    } else {
+      const chargeRatio = Math.min(1, p.swordCharge / 0.85);
+      p.swordCharging = false;
+      p.swordCharge = 0;
+      p.swordChargeMaxed = false;
+      startForwardSmash(p, moveX, chargeRatio);
+    }
+  }
+
   if (p.atkTimer > 0) {
     p.atkTimer -= dt;
-    p.anim = p.specialMove === 'uppercut' ? 'uppercut' : p.specialMove === 'crouch_slash' ? 'crouch_slash' : ('atk' + p.atkCombo);
+    p.anim = p.specialMove === 'uppercut' ? 'uppercut'
+           : p.specialMove === 'crouch_slash' ? 'crouch_slash'
+           : p.specialMove === 'fsmash' ? 'fsmash'
+           : ('atk' + p.atkCombo);
     p.animT += dt;
     p.vx *= Math.pow(0.05, dt);
     p.x = Math.max(28, Math.min(W - 28, p.x + p.vx * dt));
@@ -1021,21 +1092,46 @@ function updatePlayer(dt) {
       movePlayerY(p, rm, dt);
       if (p.specialMove === 'uppercut' && p.ghostT <= 0) {
         p.ghostT = 0.045;
-        spawnAfterimage('hero', 'uppercut', p.animT, p.x, p.y, p.facing, 1.08, '#ffaa3c', 0.36);
+        spawnAfterimage('hero', 'uppercut', p.animT, p.x, p.y, p.facing, 1.08, '#8be8ff', 0.36);
       }
     }
     const prog = 1 - p.atkTimer / p.atkDur;
-    const hitAt = p.atkCombo === 3 ? 0.36 : 0.24;
-    if (!p.atkHitDone && prog >= hitAt) {
-      p.atkHitDone = true;
-      triggerBladeSwingEffects(p);
-      performSwordHitbox(p);
+    if (p.specialMove === 'fsmash') {
+      // Cloud F-Smash: ONE colossal forward smash swing synced directly to hero_fsmash frame 5!
+      const cRatio = p.fsmashCharge || 0;
+      if (!p.atkHitDone && prog >= 0.45) {
+        p.atkHitDone = true;
+        p.vx = p.facing * (350 + cRatio * 110);
+        swingCounter++;
+        AudioSys.slash(4);
+        const tier = getSwordTier(p);
+        const finRad = Math.round(138 * tier.rangeMult);
+        spawnSlash(p.x + p.facing * 24, p.y - 30, p.facing, 'h', '#ffe26a', finRad, 0.30, { outer: '#ff9d28', mid: '#fff29c', core: '#ffffff' });
+        performSpecialHitbox(p, 160, 124, 2.40 + cRatio * 2.20);
+        spawnSpark(p.x + p.facing * 72, p.y - 24, '#fff29a', 46);
+        spawnParticles(p.x + p.facing * 64, p.y - 20, 24, '#ffc84a', 80, 310, 0.46, -90, 3.8);
+        spawnAfterimage('hero', 'fsmash', p.animT, p.x, p.y, p.facing, 1.08, '#ffd45e', 0.46);
+        if (p.awakened) spawnUltraBladeWave(p, 'combo3', finRad, 'h', { outer: '#ff9d28', mid: '#fff29c', core: '#ffffff' });
+        state.hitstop = Math.max(state.hitstop, 0.085);
+        state.shake = Math.max(state.shake, 11.5);
+      }
+    } else {
+      const hitAt = p.atkCombo === 3 ? 0.36 : 0.24;
+      if (!p.atkHitDone && prog >= hitAt) {
+        p.atkHitDone = true;
+        triggerBladeSwingEffects(p);
+        performSwordHitbox(p);
+      }
     }
     if (p.atkTimer <= 0) {
       if (!p.specialMove && p.atkBuffer && p.atkCombo < 3) {
         startComboAttack(p, p.atkCombo + 1, moveX);
       } else {
-        p.atkCombo = 0; p.atkBuffer = false; p.specialMove = null;
+        p.atkCombo = 0; p.atkBuffer = false; p.specialMove = null; p.fsmashHitStage = 0;
+        // Seamless chain into charge if player kept holding left click!
+        if (keys.atk && p.grounded && !keys.up && !keys.down) {
+          p.atkHoldPending = true; p.atkHoldTime = 0.08;
+        }
       }
     }
     return;
@@ -1123,6 +1219,7 @@ function startUltraInstinctCinematic(finalRelic) {
   p.vx = 0; p.vy = 0;
   p.y = Math.min(p.y, rmGround);
   p.atkTimer = 0; p.spellTimer = 0; p.dashTimer = 0; p.spellCharging = false; p.guarding = false; p.specialMove = null;
+  p.swordCharging = false; p.swordCharge = 0; p.swordChargeMaxed = false; p.atkHoldPending = false; p.atkHoldTime = 0;
   p.crouching = false;
   p.anim = 'idle'; p.animT = 0;
   p.invuln = 6.5;
@@ -1435,6 +1532,28 @@ function startSpecialAttack(p, type, moveX) {
     p.vx = p.facing * 110;
     AudioSys.slash(1);
   }
+}
+
+function startForwardSmash(p, moveX, chargeRatio) {
+  if (moveX !== 0) p.facing = moveX;
+  p.specialMove = 'fsmash';
+  p.atkCombo = 0;
+  p.atkDur = 0.83;
+  p.atkTimer = p.atkDur;
+  p.atkHitDone = false;
+  p.atkBuffer = false;
+  p.fsmashCharge = chargeRatio;
+  p.fsmashHitStage = 0;
+  p.anim = 'fsmash';
+  p.animT = 0;
+  p.vx = p.facing * 90;
+  swingCounter++;
+  AudioSys.slash(3);
+  if (chargeRatio >= 0.95) {
+    spawnText(p.x, p.y - 84, 'LIMIT SLASH!', '#ffe878', 1.15);
+    spawnSpark(p.x + p.facing * 24, p.y - 32, '#fff088', 38);
+  }
+  spawnParticles(p.x - p.facing * 20, p.y - 6, 12, 'rgba(255,222,126,0.75)', 40, 160, 0.38, -28, 4);
 }
 
 function performSwordHitbox(p) {
@@ -2837,7 +2956,7 @@ function drawPlayer(p) {
 
   const blink = p.invuln > 0 && p.hurtTimer <= 0 && !p.dead && Math.floor(p.invuln * 18) % 2 === 0;
   let prog = null;
-  if (p.anim === 'atk1' || p.anim === 'atk2' || p.anim === 'atk3' || p.anim === 'uppercut' || p.anim === 'crouch_slash') {
+  if (p.anim === 'atk1' || p.anim === 'atk2' || p.anim === 'atk3' || p.anim === 'uppercut' || p.anim === 'crouch_slash' || p.anim === 'fsmash') {
     prog = Math.min(0.999, 1 - p.atkTimer / Math.max(0.01, p.atkDur));
   } else if (p.anim === 'spell') {
     prog = Math.min(0.999, 1 - p.spellTimer / 0.44);
@@ -2876,6 +2995,22 @@ function drawPlayer(p) {
     const ratio = Math.min(1, p.spellCharge / maxT);
     ctx.fillStyle = 'rgba(10,8,18,0.82)'; ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
     ctx.fillStyle = p.spellChargeTier === 2 ? '#ff64cc' : p.spellChargeTier === 1 ? '#ff9d28' : '#c084ff';
+    ctx.fillRect(bx, by, bw * ratio, 4);
+  }
+
+  // SWORD CHARGE AURA + BAR (hold Left Click -> Cloud F-Smash!)
+  if (p.swordCharging && !p.dead) {
+    const ratio = Math.min(1, p.swordCharge / 0.85);
+    const sx = p.x + p.facing * 36;
+    const sy = p.y - 24;
+    const pulse = 0.85 + Math.sin(state.time * (p.swordChargeMaxed ? 22 : 12)) * 0.15;
+    const sg = ctx.createRadialGradient(sx, sy, 2, sx, sy, (32 + ratio * 24) * pulse);
+    sg.addColorStop(0, p.swordChargeMaxed ? 'rgba(255, 246, 150, 0.65)' : 'rgba(255, 208, 84, 0.45)');
+    sg.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, (32 + ratio * 24) * pulse, 0, Math.PI * 2); ctx.fill();
+    const bw = 46, bx = p.x - bw / 2, by = p.y - 84;
+    ctx.fillStyle = 'rgba(10,8,18,0.82)'; ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+    ctx.fillStyle = p.swordChargeMaxed ? '#fff288' : (ratio >= 0.5 ? '#ffbe42' : '#7ae2ff');
     ctx.fillRect(bx, by, bw * ratio, 4);
   }
 
